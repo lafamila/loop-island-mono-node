@@ -1,5 +1,5 @@
 import { compile, runBeats, SeedError } from '../seed/index.mjs'
-import { actionLimit } from './index.mjs'
+import { actionLimit, captureTimeline } from './index.mjs'
 
 export { missions } from './duo-missions.mjs'
 
@@ -39,7 +39,7 @@ export function initialDuo(mission) {
 }
 
 // 한 박자의 두 프로그램은 같은 프레임만 읽는다. 둘의 행동을 받은 뒤 위치를 함께 바꾼다.
-function makePlayer(program, player, rows, frames, output) {
+function makePlayer(program, player, rows, frames, output, onLine) {
   const current = () => frames.at(-1)
   const self = () => current().bots[player]
   const other = 1 - player
@@ -68,7 +68,7 @@ function makePlayer(program, player, rows, frames, output) {
 
   let trace, done
   const vm = runBeats(program, {
-    builtins, actions,
+    builtins, actions, onLine,
     onTrace(info) { trace = info },
     onPrint(line) { output.push(line) },
   })
@@ -102,27 +102,41 @@ function advance(bot) {
   return bot
 }
 
-export function simulateDuo(mission, sources) {
+export function simulateDuo(mission, sources, { memory = false } = {}) {
   const { rows } = mission.cases[0]
   const frames = [initialDuo(mission)]
   const output = [[], []]
   const arrival = [0, 0]
-  const result = (ok, message, error = null) => ({
-    ok, message, frames, output, error, actions: frames.length - 1,
-  })
-  const fail = (player, { line, column }, message, phase = 'runtime') =>
-    result(false, message, { player, line, column, message, phase })
+  // 행동 이벤트는 VM이 양보하기 직전에 온다. 센서와 계산은 직전 박자에
+  // 남겨 두고, 두 실행기의 행동이 모두 유효한 경우에만 다음 박자와 연결한다.
+  const recorders = memory ? names.map(() => captureTimeline(() => frames.length - 1)) : null
+  const timelines = recorders?.map(recorder => recorder.trace.timeline)
+  const result = (ok, message, error = null) => {
+    const outcome = { ok, message, frames, output, error, actions: frames.length - 1 }
+    if (!recorders || error?.phase === 'compile') return outcome
+    return { ...outcome, timelines, traceLimited: recorders.some(recorder => recorder.trace.traceLimited) }
+  }
+  const fail = (player, { line, column }, message, phase = 'runtime') => {
+    // 충돌이나 닫힌 다리는 VM에서 명령을 받은 뒤에야 알 수 있다.
+    const event = timelines?.[player].at(-1)
+    if (event?.action && event.line === line && !event.truncated) {
+      event.error = message
+      event.column = column
+    }
+    return result(false, message, { player, line, column, message, phase })
+  }
 
   let player = 0
   try {
     const players = []
     for (player = 0; player < 2; player++) {
       const program = compile(sources[player])
-      players.push(makePlayer(program, player, rows, frames, output[player]))
+      players.push(makePlayer(program, player, rows, frames, output[player], recorders?.[player].onLine))
     }
     while (true) {
       const frame = frames.at(-1)
       const intents = []
+      const offsets = timelines?.map(timeline => timeline.length)
       for (player = 0; player < 2; player++) intents.push(players[player]())
       if (intents.every(bot => bot.action === 'idle')) break
       if (frame.beat === actionLimit) {
@@ -161,6 +175,10 @@ export function simulateDuo(mission, sources) {
       const stars = frame.stars.filter(star => !bots.some(bot => same(bot, star)))
       const beat = frame.beat + 1
       for (const [index, tile] of tiles.entries()) {
+        if (timelines && timelines[index].length > offsets[index]) {
+          const event = timelines[index].at(-1)
+          if (event.action === bots[index].action) event.actionIndex = beat
+        }
         if (tile === goals[index] && moving(bots[index])) arrival[index] = beat
       }
       frames.push({

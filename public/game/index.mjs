@@ -29,6 +29,39 @@ const dx = [0, 1, 0, -1]
 const dz = [-1, 0, 1, 0]
 export const actionLimit = 128
 
+// 지도 하나, 파일 하나마다 기록 예산을 둔다. 이미 모은 기록을 매 줄마다 다시
+// 직렬화하지 않고 새 변경분만 센다. 기록이 멈춰도 VM과 게임은 끝까지 실행된다.
+export function captureTimeline(currentAction = () => 0) {
+  const trace = { timeline: [], traceLimited: false }
+  // 마지막 truncated 표시, 협동 박자 갱신과 충돌 안내가 들어갈 공간을 남긴다.
+  let units = 256
+  function onLine(event) {
+    if (trace.traceLimited) return false
+    const entry = { ...event, actionIndex: currentAction() }
+    const last = trace.timeline.at(-1)
+    const cleanup = entry.cleanup && last && last.line === entry.line && last.actionIndex === entry.actionIndex
+    units += JSON.stringify(entry).length + 1
+    if ((!cleanup && trace.timeline.length >= 2048) || units > 512 * 1024) {
+      trace.traceLimited = true
+      if (last) last.truncated = true
+      return false
+    }
+    if (cleanup) {
+      // 행동에서 양보했던 실행기가 복귀하면서 끝낸 스코프는 같은 줄에 합친다.
+      for (const change of entry.changes) last.changes.push(change)
+      last.printed = entry.printed
+      if (entry.error) last.error = entry.error
+      if (entry.truncated) last.truncated = true
+    } else {
+      entry.changes = [...(entry.changes ?? [])]
+      trace.timeline.push(entry)
+    }
+    if (entry.truncated) trace.traceLimited = true
+    return !trace.traceLimited
+  }
+  return { trace, onLine }
+}
+
 /** Every run begins with a new snapshot, including the list of uncollected stars. */
 export function initialFrame(level, caseIndex = 0) {
   const { rows } = level.cases[caseIndex]
@@ -49,10 +82,11 @@ export function initialFrame(level, caseIndex = 0) {
 }
 
 /** Simulate exactly one map. Sensors and movement read the same live board. */
-export function simulate(level, program, caseIndex = 0) {
+export function simulate(level, program, caseIndex = 0, { memory = false } = {}) {
   const { rows } = level.cases[caseIndex]
   let frame = initialFrame(level, caseIndex)
   const frames = [frame]
+  const recording = memory ? captureTimeline(() => frames.length - 1) : null
   let trace = {line: 0, column: 0, variables: {}}
 
   function tile(distance = 1, direction = frame.dir) {
@@ -119,6 +153,7 @@ export function simulate(level, program, caseIndex = 0) {
   try {
     result = run(program, {
       builtins,
+      onLine: recording?.onLine,
       onPrint() { printed++ },
       onTrace({line, column, variables}) { trace = {line, column, variables} },
     })
@@ -127,6 +162,7 @@ export function simulate(level, program, caseIndex = 0) {
     const {line, column, message} = error
     return {
       ok: false, message, frames, actions: frames.length - 1,
+      ...recording?.trace,
       error: {line, column, message}, missing: [], output: error.output ?? [], features: error.features ?? [],
     }
   }
@@ -139,6 +175,7 @@ export function simulate(level, program, caseIndex = 0) {
   else if (missing.length) message = '도착했어요! 이번에는 ' + missing.map(key => featureLabels[key]).join(' · ') + '도 코드에서 실행해 보세요.'
   return {
     ok: !message, message: message || '별빛을 모두 모으고 도착했어요!',
+    ...recording?.trace,
     frames, output, features, missing, variables: result.variables, error: null, actions: frames.length - 1,
   }
 }
