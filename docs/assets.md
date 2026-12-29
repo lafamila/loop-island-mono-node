@@ -1,0 +1,16 @@
+# 루프 아일랜드 에셋
+
+## 하늘
+내장 ImageGen으로 만든 정지 배경은 `public/art/sky.png`에 있다. 섬과 모리, 수집물은 실시간으로 렌더링한다.
+
+생성 프롬프트
+
+Create a polished, sunny open sky environment backdrop as a production background asset for a cozy 3D puzzle game with miniature floating islands. Landscape 3:2 composition. Aerial view high above an endless sea of clouds. Stunning atmospheric depth, a beautifully luminous, radiantly clear cerulean blue at the very top grading to pale azure and pastel cyan lower in the frame. Big soft stylized puffy cumulus cloud banks curling around the far left, right and bottom edges with creamy white sunny tops and delicate lavender-blue underside shadows, distant wisp ribbons. The center half of the picture must stay spacious, open and relaxing blue sky haze, with nothing in front. A few very tiny pale teal silhouettes of distant floating tapered rocks capped by little green puffs of trees, far off and nearly lost in the atmospheric mist near the two side edges at different heights. No land at all at the bottom, just luminous sky and clouds. Beautiful art-directed whimsical animation art, soft brushed gradients, clean chunky sculpted cloud shapes, very restrained details, airy daylight radiating diagonally from upper left, soft reflected light. NO foreground elements, no objects floating in the middle, no main island or hero, no people, no text, no interface, no frame, no sun disc, no lens flares, no stars or sparkles, no oversaturated contrast, no noise, no ocean and no visible horizon line. This is ONLY the sky background layer.
+
+## 음악과 글꼴
+`public/audio/garden.mp3`는 이 게임용으로 Sound에서 생성한 72초 길이의 연주곡이다. 시작과 끝에 짧은 페이드를 넣고 MP3로 인코딩했다. 음악과 게임 효과음은 설정에서 각각 끌 수 있다. [Pretendard](Pretendard-LICENSE.txt)는 SIL Open Font License로 제공된다.
+
+## 별빛 군도
+정지 배경 `public/art/night.png`도 내장 ImageGen으로 생성했다. 아래는 이 배경에 사용한 프롬프트다.
+
+Create a highly polished midnight sky backdrop, a production background texture for a cozy miniature 3D floating-island puzzle adventure. Landscape 3:2. Aerial view high above a sea of clouds, looking into the deep serene sky. Gorgeous saturated midnight blue and indigo at the top grading smoothly into soft cobalt and luminous blue-violet haze below with a subtle streak of teal aurora in the middle distance. A sprinkling of pinpoint pale stars of different sizes and a few bright very tiny four-point sparkles, irregularly placed in the upper sky. Silky cloud wisps and a very faint arc of star dust. A delicate golden crescent moon high near the RIGHT edge of the composition only. Billowing, soft stylized pillowy blue-periwinkle cumulus cloud banks around the far left, right and bottom edges with luminous pale lavender highlights from above, peach reflected light low in the billows. Strong atmospheric depth. Keep the central 65 percent open, quiet negative space for the foreground game scene, no bright light in this area. Beautiful art-directed whimsical animation concept art, velvety clean gradients, sculpted rounded cloud shapes, very restrained details, serene magical mood. No central subject, NO land, absolutely no foreground objects, no animals, no interface, no letters or constellation diagrams, no sun, no lens flares, no ocean, no visible horizon. ONLY an elegant twilight sky and stylized cloud background, no poster.
