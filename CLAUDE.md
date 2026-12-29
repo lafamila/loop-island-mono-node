@@ -34,6 +34,15 @@
 - `server/accounts.mjs`, `oidc.mjs`, `progress.mjs`는 로그인, 토큰과 SQLite 저장을 처리한다. `.env`와 `.data/`는 추적하지 않는다.
 - `npm run dev:auth`는 자체 임시 데이터만 사용한다. 재현과 종료 방법은 [로컬 체험 문서](docs/auth-local.md)를 따른다. 실제 서비스 신청은 [온보딩 문서](docs/auth.md)를 따른다.
 
+## 메모리 시각화
+
+[구현 검토](.idea/completed/SEED_MEMORY.md) · [표시 규칙과 VM 인터페이스](docs/seed-memory.md)
+
+- `public/seed/memory.mjs`는 현재 실행의 변수 칸과 줄별 변경을 관리한다. 기존 `onTrace`의 행동 직전 요약과 `onLine`의 줄 실행 후 변경을 구분한다.
+- `public/game/index.mjs`와 `duo.mjs`에서 코드 실행 순서와 실제 이동 번호를 연결한다. 싱글 채점과 협동 동기화는 기존 행동 수와 박자를 기준으로 한다.
+- `public/ui/memory-tape.mjs`는 값을 되감고 `public/ui/memory.mjs`는 칸과 이름표, 이력을 표시한다. 코드 또는 협동 파일이 바뀌면 이전 편집본의 재생을 중지한다.
+- 기능을 수정한 뒤 `npm test`, `npm run typecheck`, `npm run lint`, `npm run test:browser:memory`, `npm run test:browser:all`로 검증한다. 브라우저 실행 도구는 [검증 문서](docs/verification.md)를 참조한다.
+
 ## Build Artifact Retention
 
 [.build-artifacts.json](.build-artifacts.json)을 따른다. 소스 직접 실행이라 별도 번들이 없다. 편집 가능한 Blender 원본과 게임에 쓰이는 모델은 함께 관리한다.
