@@ -202,3 +202,11 @@ test('Animation budget is bounded independently of the VM execution limit', () =
   assert.equal(sensorLoop.actions, 0)
   assert.match(sensorLoop.message, /반복/)
 })
+
+test('debug snapshots place print output before each movement and keep final values',()=>{
+  const program=compile('let n = 1\nprint(n)\nstep()\nn += 1\nprint(n)\nstep()\nn += 1\nprint(n)')
+  const result=simulate(levels[0],program)
+  assert.deepEqual(result.output,['1','2','3'])
+  assert.deepEqual(result.frames.slice(1).map(f=>f.printed),[1,2])
+  assert.equal(result.variables.n,'3')
+})

@@ -20,9 +20,9 @@ export function compile(source) {
   return program
 }
 
-export function run(program, { builtins = {}, onTrace = null } = {}) {
+export function run(program, { builtins = {}, onTrace = null, onPrint = null } = {}) {
   // 행동을 등록하지 않으면 첫 next()에서 실행을 끝낸다.
-  return /** @type {SeedResult} */ (runBeats(program, { builtins, onTrace }).next().value)
+  return /** @type {SeedResult} */ (runBeats(program, { builtins, onTrace, onPrint }).next().value)
 }
 
 /** @returns {Generator<{name: string, args: unknown[]}, SeedResult, void>} */

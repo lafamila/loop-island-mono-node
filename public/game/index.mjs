@@ -64,7 +64,7 @@ export function simulate(level, program, caseIndex = 0) {
   function record(action, changes) {
     if (frames.length > actionLimit)
       throw new Error('행동이 ' + actionLimit + '번을 넘었어요. 반복을 멈출 조건을 확인해 보세요.')
-    frame = {...frame, ...changes, action, ...trace}
+    frame = {...frame, ...changes, action, ...trace, printed}
     frames.push(frame)
   }
   function turn(offset) {
@@ -115,10 +115,11 @@ export function simulate(level, program, caseIndex = 0) {
     }
   }
 
-  let result
+  let result, printed = 0
   try {
     result = run(program, {
       builtins,
+      onPrint() { printed++ },
       onTrace({line, column, variables}) { trace = {line, column, variables} },
     })
   } catch (error) {
@@ -138,6 +139,6 @@ export function simulate(level, program, caseIndex = 0) {
   else if (missing.length) message = '도착했어요! 이번에는 ' + missing.map(key => featureLabels[key]).join(' · ') + '도 코드에서 실행해 보세요.'
   return {
     ok: !message, message: message || '별빛을 모두 모으고 도착했어요!',
-    frames, output, features, missing, error: null, actions: frames.length - 1,
+    frames, output, features, missing, variables: result.variables, error: null, actions: frames.length - 1,
   }
 }

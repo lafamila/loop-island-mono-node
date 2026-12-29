@@ -75,10 +75,10 @@ function makePlayer(program, player, rows, frames, output) {
   return () => {
     if (!done) {
       const next = vm.next()
-      if (next.done === false) return { ...self(), ...trace, action: next.value.name }
+      if (next.done === false) return { ...self(), ...trace, action: next.value.name, printed: output.length }
       done = next.value
     }
-    return { ...self(), action: 'idle', line: 0, column: 0, variables: done.variables }
+    return { ...self(), action: 'idle', printed: output.length, line: 0, column: 0, variables: done.variables }
   }
 }
 

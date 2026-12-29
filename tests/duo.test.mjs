@@ -238,3 +238,9 @@ test('Action budget allows 128 beats and interrupts deadlocks and non-yielding c
   assert.equal(spinning.actions, 0)
   assert.match(spinning.error.message, /반복/)
 })
+
+test('each traveler can review their own output at the correct beat',()=>{
+  const result=simulateDuo(missions[0],['print(1) step() print(2) step()', 'step() print("na") step()'])
+  assert.deepEqual(result.output,[['1','2'],['na']])
+  assert.deepEqual(result.frames.slice(1).map(f=>f.bots.map(b=>b.printed)),[[1,0],[2,1]])
+})
