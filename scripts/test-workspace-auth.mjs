@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, symlink, unlink, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -33,8 +33,10 @@ const shutdown = new AbortController()
 const { signal } = shutdown
 let pool, authBase, gameBase
 
-for (const event of ['SIGINT', 'SIGTERM', 'disconnect']) {
-  process.once(event, () => shutdown.abort())
+// A terminal can notify the whole process group while npm forwards a second
+// interrupt. Keep handlers installed until teardown has removed the fixture.
+for (const event of ['SIGINT', 'SIGTERM', 'SIGHUP', 'disconnect']) {
+  process.on(event, () => shutdown.abort())
 }
 
 function env(overrides) {
@@ -72,7 +74,7 @@ function launch(name, cmd, args, options) {
 }
 
 async function cleanup() {
-  if (pool) await pool.end()
+  if (pool) await pool.end().catch(() => {})
   for (const job of children.reverse()) {
     if (!job.closed) {
       job.proc.kill(job.name === 'postgres' ? 'SIGINT' : 'SIGTERM')
@@ -84,7 +86,7 @@ async function cleanup() {
     }
   }
   assert.ok(fixture.startsWith(join(tmpdir(), 'loop-island-auth-')))
-  await rm(fixture, { recursive: true, force: true })
+  await rm(fixture, { recursive: true, force: true, maxRetries: 3 })
 }
 
 function assertAlive() {
@@ -117,6 +119,7 @@ async function startProvider() {
     '-D', dbPath, '--auth=scram-sha-256', '--username=loop_fixture',
     '--pwfile=' + passfile, '--no-locale', '--encoding=UTF8', '--no-sync',
   ], { cwd: fixture, stdio: 'ignore', timeout: 30000, env: env() })
+  await unlink(passfile)
   launch('postgres', 'postgres', ['-D', dbPath, '-k', '', '-h', host, '-p', String(dbPort)])
   const database = 'postgres://loop_fixture:' + dbPass + '@' + host + ':' + dbPort + '/postgres'
   pool = new Pool({ connectionString: database, max: 1, connectionTimeoutMillis: 1500 })
