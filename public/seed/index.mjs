@@ -20,14 +20,14 @@ export function compile(source) {
   return program
 }
 
-export function run(program, { builtins = {}, onTrace = null, onPrint = null } = {}) {
+export function run(program, { builtins = {}, onTrace = null, onPrint = null, onLine = null } = {}) {
   // 행동을 등록하지 않으면 첫 next()에서 실행을 끝낸다.
-  return /** @type {SeedResult} */ (runBeats(program, { builtins, onTrace, onPrint }).next().value)
+  return /** @type {SeedResult} */ (runBeats(program, { builtins, onTrace, onPrint, onLine }).next().value)
 }
 
 /** @returns {Generator<{name: string, args: unknown[]}, SeedResult, void>} */
-export function* runBeats(program, { builtins = {}, onTrace = null, actions = [], onPrint = null } = {}) {
+export function* runBeats(program, { builtins = {}, onTrace = null, actions = [], onPrint = null, onLine = null } = {}) {
   const dispatch = programs.get(program)
   if (!dispatch) throw new SeedError('runtime', {}, '실행 전에 코드를 컴파일해 주세요.')
-  return yield* new VM(program.code, dispatch, { builtins, onTrace, actions, onPrint }).run()
+  return yield* new VM(program.code, dispatch, { builtins, onTrace, actions, onPrint, onLine }).run()
 }

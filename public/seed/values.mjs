@@ -28,11 +28,11 @@ export function display(value, limit = 96, quoted = true) {
   return text.length > limit ? text.slice(0, limit - 1) + '…' : text
 }
 
-export function snapshot(scopes) {
+export function snapshot(scopes, slots) {
   const visible = new Map()
   for (let i = scopes.length - 1; i >= 0 && visible.size < 12; i--) {
-    for (const [name, binding] of scopes[i].bindings) {
-      if (!visible.has(name)) visible.set(name, display(binding.value))
+    for (const [name, slot] of scopes[i].bindings) {
+      if (!visible.has(name)) visible.set(name, display(slots[slot].value))
       if (visible.size === 12) break
     }
   }
