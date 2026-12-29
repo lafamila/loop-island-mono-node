@@ -169,10 +169,11 @@ export class VM {
       const local = scope()
       scopes.push(local)
       if (self) this.define(local.bindings, 'this', '', self, true)
-      fn.params.forEach((p, i) => this.define(local.bindings, p.name, p.type, params[i]))
+      for (const [i, p] of fn.params.entries()) this.define(local.bindings, p.name, p.type, params[i])
     }
     while (true) {
-      const instruction = this.at = this.code[pc++]
+      const instruction = this.code[pc++]
+      this.at = instruction
       const { op, args: [arg, count] } = instruction
       if (++this.steps > 40000) this.fail('명령이 40,000개를 넘었어요. 반복문을 멈출 조건을 확인해 보세요.')
       switch (op) {

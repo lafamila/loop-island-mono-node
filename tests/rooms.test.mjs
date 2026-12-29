@@ -26,7 +26,7 @@ async function service(t, options = {}) {
   const baseURL = 'http://127.0.0.1:' + server.address().port
   const clients = []
   t.after(async () => {
-    clients.forEach(c => c.dispose())
+    for (const client of clients) client.dispose()
     const stopped = once(server, 'close')
     server.close()
     server.closeAllConnections()

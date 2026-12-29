@@ -37,7 +37,10 @@ test('operation lengths, representation and output size are bounded', () => {
 
 test('seeded collaborative typing converges even across interrupted compound edits', () => {
   let seed = 17529
-  const rand = n => (seed = seed * 16807 % 2147483647) % n
+  const rand = n => {
+    seed = seed * 16807 % 2147483647
+    return seed % n
+  }
   const change = text => {
     const a = rand(text.length + 1), b = a + rand(text.length + 1 - a)
     return text.slice(0, a) + ['x', '한', '글', '', '  ', '🌱\n', 'if (ok) {'][rand(7)] + text.slice(b)

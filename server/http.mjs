@@ -72,7 +72,7 @@ async function serve(root, roomApi, accounts, req, res) {
   if (path === '/healthz') return res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}')
   const name = path === '/' ? 'index.html' : path.slice(1)
   const type = mime[extname(name)]
-  if (!type || !path.startsWith('/') || /[\\\x00-\x1f]/.test(path) || blocked(name, '/')) {
+  if (!type || !path.startsWith('/') || /[\\\p{Cc}]/u.test(path) || blocked(name, '/')) {
     return res.writeHead(404).end()
   }
   const file = await realpath(join(root, name))
