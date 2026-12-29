@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+.DS_Store
+node_modules/
+.build-artifacts-state.json
+.build-artifacts-staging/
+__pycache__/
+*.blend1
+.omx/
