@@ -24,7 +24,15 @@
 
 ## 검토
 
-[계획](.idea/LOOP_ISLAND.md)에 따라 기능별로 검증한다. Node 24, WebGL 2. npm run lint, npm run typecheck, npm test, npm run test:browser.
+[계획](.idea/completed/LOOP_ISLAND.md)에 따라 기능별로 검증한다. Node 24, WebGL 2. npm run lint, npm run typecheck, npm test, npm run test:browser.
+
+## 주요 경로
+
+- `public/seed`와 `public/run-worker.mjs`에서 컴파일러와 VM을 관리한다. 플레이어 소스를 JavaScript로 평가하지 않는다.
+- `public/game`은 임무와 판정, `public/scene`은 3D 투영과 애니메이션, `public/ui`는 편집과 실행 화면을 소유한다.
+- `server/rooms.mjs`와 `public/net`은 방과 공동 편집 프로토콜을 함께 변경하고 두 클라이언트로 검증한다.
+- `server/accounts.mjs`, `oidc.mjs`, `progress.mjs`는 로그인, 토큰과 SQLite 저장을 처리한다. `.env`와 `.data/`는 추적하지 않는다.
+- `npm run dev:auth`는 자체 임시 데이터만 사용한다. 재현과 종료 방법은 [로컬 체험 문서](docs/auth-local.md)를 따른다. 실제 서비스 신청은 [온보딩 문서](docs/auth.md)를 따른다.
 
 ## Build Artifact Retention
 
