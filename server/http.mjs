@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { createGzip } from 'node:zlib'
 import { attachRooms } from './network.mjs'
+import { attachAccounts } from './accounts.mjs'
 
 const mime = {
   '.html': 'text/html; charset=utf-8',
@@ -55,7 +56,7 @@ function byteRange(value, size) {
   return start <= end ? { start, end } : null
 }
 
-async function serve(root, roomApi, req, res) {
+async function serve(root, roomApi, accounts, req, res) {
   res.setHeader('Content-Security-Policy', policy)
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin')
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
@@ -63,9 +64,11 @@ async function serve(root, roomApi, req, res) {
   res.setHeader('Referrer-Policy', 'no-referrer')
   res.setHeader('Cache-Control', 'no-store')
   if (req.url === '/api/room') return roomApi(req, res)
+  const route = req.url.split('?', 1)[0]
+  if (accounts.routes.has(route)) return accounts.handle(req, res, route)
   if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405, { Allow: 'GET, HEAD' }).end()
 
-  const path = decodeURIComponent(req.url.split('?', 1)[0])
+  const path = decodeURIComponent(route)
   if (path === '/healthz') return res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}')
   const name = path === '/' ? 'index.html' : path.slice(1)
   const type = mime[extname(name)]
@@ -79,6 +82,8 @@ async function serve(root, roomApi, req, res) {
   if (!stats.isFile()) return res.writeHead(404).end()
   const { size, mtimeMs } = stats
 
+  // 같은 출처에서 보내는 쓰기 요청의 Origin은 유지하고 인증 콜백의 경로는 숨긴다.
+  if (type.startsWith('text/html')) res.setHeader('Referrer-Policy', 'same-origin')
   const etag = 'W/"' + size + '-' + mtimeMs + '"'
   res.setHeader('Cache-Control', 'no-cache')
   res.setHeader('ETag', etag)
@@ -102,10 +107,10 @@ async function serve(root, roomApi, req, res) {
   else await pipeline(stream, res)
 }
 
-export function createServer(directory = fileURLToPath(new URL('../public/', import.meta.url)), roomOptions = {}) {
+export function createServer(directory = fileURLToPath(new URL('../public/', import.meta.url)), roomOptions = {}, env = process.env) {
   const root = realpathSync(directory)
   const server = httpServer((req, res) => {
-    serve(root, roomApi, req, res).catch(error => {
+    serve(root, roomApi, accounts, req, res).catch(error => {
       if (res.headersSent || res.destroyed) return res.destroy()
       if (error instanceof URIError) return res.writeHead(400).end()
       if (['ENOENT', 'ENOTDIR', 'EACCES', 'ELOOP', 'ENAMETOOLONG'].includes(error.code)) return res.writeHead(404).end()
@@ -113,5 +118,6 @@ export function createServer(directory = fileURLToPath(new URL('../public/', imp
     })
   })
   const roomApi = attachRooms(server, roomOptions)
+  const accounts = attachAccounts(server, env)
   return server
 }
