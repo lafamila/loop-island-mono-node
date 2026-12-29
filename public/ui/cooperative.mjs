@@ -1,3 +1,5 @@
+import { MemoryTape } from './memory-tape.mjs'
+import { lineReplay } from './line-replay.mjs'
 import { RoomClient, MAX_SOURCE } from '../net/client.mjs'
 import { initialDuo, missions } from '../game/duo.mjs'
 import { roomPanels, names } from './room-panels.mjs'
@@ -23,6 +25,120 @@ export function cooperative({ one, bench, world, sound, save }) {
   const panels = roomPanels(client, world, save, sound)
   const safe = (promise) => promise.catch((error) => toast(error.message))
   const frameSlot = () => displayed?.bots?.[file]
+  // Each player can study either file locally. Preparing a shared run still
+  // synchronizes the two robots by beat, independent of this private playhead.
+  const memory = bench.memory
+  let replay = null,
+    observed = null,
+    inspecting = false,
+    inspection = 0
+  function discardLines() {
+    inspection++
+    replay?.pause()
+    replay = observed = null
+    inspecting = false
+    memory.mode('edit')
+  }
+  function track(result) {
+    if (!result.timelines) return
+    if (observed?.result !== result) {
+      discardLines()
+      observed = {
+        result,
+        tapes: result.timelines.map((events) => new MemoryTape(events, !!events.at(-1)?.truncated)),
+      }
+    }
+    return observed.tapes[file]
+  }
+  function showBeat(beat, final = false) {
+    if (!observed) return
+    const tape = observed.tapes[file]
+    const output = observed.result.output[file]
+    const at = final ? tape.length : tape.positionForAction(beat)
+    tape.seek(at)
+    memory.show(tape, output, tape.length ? '' : '이 파일에는 실행된 줄이 없어요.')
+  }
+  function lineControls() {
+    replay?.pause()
+    if (!observed) return
+    const { tapes, result } = observed
+    replay = lineReplay(
+      tapes[file],
+      (tape) => {
+        if (!client.state?.mission || client.state.run || playing) return
+        reviewed = null
+        displayed = result.frames[tape.actionIndex]
+        world.show(displayed)
+        bench.score(displayed)
+        bench.feedback()
+        bench.line(tape, result, file, true)
+        if (tape.ended) {
+          if (tape.limited) {
+            bench.feedback(
+              '이 파일은 시각화 기록 한도까지 표시했어요. 미리 보기에서 전체 결과를 확인하세요.',
+              'info',
+            )
+            return
+          }
+          if (tape.actionIndex < result.actions) {
+            bench.feedback(
+              names[file] + ' 코드는 여기까지예요. ' + names[1 - file] + ' 파일에서 남은 동작을 살펴보세요.',
+              'info',
+            )
+            return
+          }
+          showResult(result, true)
+          if (!tape.length)
+            memory.show(tape, result.output[file], result.error?.message || '이 파일에는 실행된 줄이 없어요.')
+        }
+      },
+      memory.mode,
+      650 / save.data.settings.speed,
+    )
+    return replay
+  }
+  async function study(playAll) {
+    if (playing || client.state?.run || !client.state?.mission || inspecting) return
+    if (!observed) {
+      const job = ++inspection
+      inspecting = true
+      memory.mode('loading')
+      const response = await execute('duo', mission.id, client.state.files)
+      if (job !== inspection) return
+      inspecting = false
+      memory.mode('edit')
+      if (!response) return
+      if (response.error) {
+        bench.diagnose(response.error)
+        return
+      }
+      const result = response.result
+      if (result.error?.phase === 'compile') {
+        switchFile(result.error.player)
+        bench.diagnose(result.error, names[file] + ' · ')
+        return
+      }
+      track(result)
+    }
+    if (!replay) lineControls()
+    if (!replay) return
+    if (!replay.tape.length) replay.seek(0)
+    else if (playAll) replay.play()
+    else replay.step()
+  }
+  const lineActions = {
+    step: () => study(false),
+    play: () => study(true),
+    seek(n) {
+      if (playing || client.state?.run || !observed) return
+      if (!replay) lineControls()
+      replay?.seek(n)
+    },
+    toggle(visible) {
+      if (!visible) replay?.pause()
+      if (client.state?.mission) status(client.state)
+    },
+  }
   function chips(state) {
     for (let i = 0; i < 2; i++) {
       const el = $('partner' + i),
@@ -54,6 +170,8 @@ export function cooperative({ one, bench, world, sound, save }) {
   }
   function status(state) {
     const active = !!state.run || playing
+    if (active) memory.mode('locked')
+    else if (!replay && !inspecting) memory.mode('edit')
     const me = state.players[state.slot],
       friend = state.players[1 - state.slot]
     editor.lock(active)
@@ -75,7 +193,8 @@ export function cooperative({ one, bench, world, sound, save }) {
           ? '함께 실행'
           : '준비하기'
     action('run', active ? 'play' : me.ready ? 'reset' : friend?.ready ? 'play' : 'check', label)
-    action('step', 'eye', '미리 보기')
+    action('step', memory.open ? 'skip' : 'eye', memory.open ? '한 단계' : '미리 보기')
+    $('step').title = memory.open ? '내 화면에서 한 줄 실행' : '두 로봇을 내 화면에서 먼저 실행'
     const sync = state.conflict
       ? '사본 확인'
       : !state.connected
@@ -98,6 +217,9 @@ export function cooperative({ one, bench, world, sound, save }) {
     const state = client.state
     if (!state?.mission || composing || file === i) return
     if (file >= 0) bookmarks[file] = editor.bookmark()
+    replay?.pause()
+    replay = null
+    if (inspecting) discardLines()
     file = i
     $('filename').textContent = portraits[file] + '.seed'
     $('helperImage').setAttribute('src', '/art/' + portraits[file] + '.png')
@@ -105,6 +227,13 @@ export function cooperative({ one, bench, world, sound, save }) {
     bench.clear()
     const f = frameSlot()
     if (f?.line) editor.highlight(f.line)
+    if (observed) {
+      if (reviewed || playing || state.run) showBeat(displayed.beat, !!reviewed)
+      else {
+        const viewer = lineControls()
+        viewer?.seek(viewer.tape.position)
+      }
+    }
     if (reviewed) showResult(reviewed.result, reviewed.preview, false)
     updateCaret(state)
     status(state)
@@ -140,6 +269,7 @@ export function cooperative({ one, bench, world, sound, save }) {
   }
   function resetMap() {
     clearPlayback()
+    discardLines()
     reviewed = null
     displayed = initialDuo(mission)
     world.show(displayed)
@@ -150,6 +280,7 @@ export function cooperative({ one, bench, world, sound, save }) {
   }
   function roomChanged(state) {
     clearPlayback()
+    discardLines()
     bench.expand(false)
     dialog.close()
     report = reviewed = null
@@ -163,6 +294,7 @@ export function cooperative({ one, bench, world, sound, save }) {
     $('deck').hidden = !mission
     $('roomHUD').hidden = false
     $('files').hidden = !mission
+    memory.bind(mission ? lineActions : null)
     $('stop').hidden = true
     $('stages').innerHTML = icon('map') + '<span>협동 미션</span>'
     $('together').innerHTML = icon('friends') + '<span>친구 초대</span>'
@@ -189,6 +321,7 @@ export function cooperative({ one, bench, world, sound, save }) {
   function leave() {
     if (location.hash.startsWith('#world')) history.replaceState(null, '', location.pathname)
     clearPlayback()
+    discardLines()
     bench.expand(false)
     dialog.close()
     document.body.dataset.mode = 'solo'
@@ -239,7 +372,7 @@ export function cooperative({ one, bench, world, sound, save }) {
     }
     if (state.conflict && !prev?.conflict) panels.conflict()
     if (prev && state.epoch === prev.epoch && state.files.some((s, i) => s !== prev.files[i])) {
-      if (preview || reviewed) resetMap()
+      if (preview || reviewed || observed || inspecting) resetMap()
       if (prev.players[state.slot]?.ready && !state.run && !state.players[state.slot]?.ready) {
         toast('코드가 바뀌어 준비를 취소했어요. 확인한 뒤 다시 준비해 주세요.')
       }
@@ -298,6 +431,8 @@ export function cooperative({ one, bench, world, sound, save }) {
       output: [[], []],
       frames: [displayed],
     }
+    track(result)
+    memory.mode('locked')
     const wait = startAt - client.now()
     if (wait > 0) await pause(wait)
     if (id !== ticket) return
@@ -305,6 +440,7 @@ export function cooperative({ one, bench, world, sound, save }) {
     for (let i = 1; i < result.frames.length; i++) {
       const frame = result.frames[i]
       bench.inspect(frame.bots[file], i, result.output[file])
+      showBeat(i)
       const delay = startAt + i * ms - client.now()
       if (delay > 20) {
         sound.fx(frame.bots[file].action)
@@ -322,6 +458,7 @@ export function cooperative({ one, bench, world, sound, save }) {
       toast(names[err.player] + ' 파일에서 멈춰서 해당 코드를 열었어요.')
     }
     reviewed = { result, preview }
+    showBeat(displayed.beat, true)
     showResult(result, preview)
     if (!result.ok) sound.fx('fail')
     playing = preview = false
@@ -400,7 +537,8 @@ export function cooperative({ one, bench, world, sound, save }) {
       else safe(client.cancel())
     },
     test() {
-      if (!playing && !client.state.run) play()
+      if (memory.open) study(false)
+      else if (!playing && !client.state.run) play()
     },
     reset() {
       const scope = client.state.epoch,

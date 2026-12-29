@@ -1,3 +1,4 @@
+import { practiceMemory } from './practice-memory.mjs'
 import { execute, interrupt } from './execute.mjs'
 import { $, activate, dialog, modal, esc, rich } from './dom.mjs'
 import { icon } from './icons.mjs'
@@ -12,9 +13,16 @@ export function guide({ bench, save, prefs, sound }) {
     { settings } = data
   let page = 'commands'
   const drafts = new Map()
-  dialog.addEventListener('close', () => interrupt('book'))
-  function manual(key = page) {
+  let practice
+  function closePractice() {
+    practice?.close()
+    practice = null
     interrupt('book')
+  }
+  dialog.addEventListener('close', closePractice)
+  document.addEventListener('memory-example', () => manual('values', true))
+  function manual(key = page, showMemory = false) {
+    closePractice()
     page = key
     const entry = lessons.find((item) => item.id === key || item.tags.includes(key))
     const entries = [{ id: 'commands', title: '로봇 명령어' }, ...lessons]
@@ -70,10 +78,13 @@ export function guide({ bench, save, prefs, sound }) {
         '<button class="small" id="editSample">' +
         icon('code', 16) +
         '직접 수정</button>' +
+        '<button class="small" id="sampleMemory" aria-pressed="false">' +
+        icon('chip', 16) +
+        '시각화</button>' +
         '<button class="small" id="restoreSample" hidden>' +
         icon('reset', 14) +
         '원본</button></div>' +
-        '<pre class="demo" id="demo" role="status" hidden></pre><p class="caption">' +
+        '<div id="practiceMemory" hidden></div><pre class="demo" id="demo" role="status" hidden></pre><p class="caption">' +
         rich(entry.about) +
         '</p>'
       : controls
@@ -108,7 +119,13 @@ export function guide({ bench, save, prefs, sound }) {
     area.rows = Math.max(4, Math.min(10, area.value.split('\n').length + 1))
     const reset = $('restoreSample')
     reset.hidden = area.value === entry.code
+    practice = practiceMemory(area, out, settings.speed)
+    if (showMemory) practice.open()
     const runExample = async () => {
+      if (practice?.active) {
+        practice.step()
+        return
+      }
       const src = area.value
       out.hidden = true
       const message = await execute('practice', 0, src)
@@ -123,6 +140,7 @@ export function guide({ bench, save, prefs, sound }) {
     }
     $('example').onclick = runExample
     $('editSample').onclick = () => {
+      practice?.close()
       $('reference').hidden = true
       $('editSample').hidden = true
       area.hidden = false
@@ -145,6 +163,7 @@ export function guide({ bench, save, prefs, sound }) {
       }
     }
     reset.onclick = () => {
+      practice?.close()
       area.value = entry.code
       $('reference').innerHTML = paintCode(entry.code)
       drafts.delete(entry.id)
@@ -274,7 +293,7 @@ export function guide({ bench, save, prefs, sound }) {
         '<h3 class="sub">모리의 모자</h3><div class="gear">' +
         hats +
         '</div><p class="caption">혼자서 스테이지를 해결하고 모자를 모으세요. 모자는 싱글 플레이에 적용돼요.</p>' +
-        '<h3 class="sub">조작법</h3><p class="caption">섬을 드래그해 회전하고 휠로 확대해요. 편집기에서 ⌘ / Ctrl + Enter로 실행하고, Esc로 멈춰요. Tab은 들여쓰기, Esc 다음 Tab은 편집기에서 나가기예요.</p>' +
+        '<h3 class="sub">조작법</h3><p class="caption">섬을 드래그해 회전하고 휠로 확대해요. 시각화를 켜고 한 단계를 누르면 한 줄씩 실행해요. 메모리 칸을 누르면 값의 이력을 볼 수 있어요. 점선은 읽은 칸, 초록색 테두리는 쓴 칸이에요. 편집기에서 ⌘ / Ctrl + Enter로 실행하고, Esc로 멈춰요. Tab은 들여쓰기, Esc 다음 Tab은 편집기에서 나가기예요.</p>' +
         '<div class="dialog-actions"><button class="primary" id="doneSettings">완료</button></div>',
       'settings',
     )
