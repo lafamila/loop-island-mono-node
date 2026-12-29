@@ -474,3 +474,21 @@ test('when two valid insertions exceed the merged size limit, the local copy is 
   await c.flush()
   await until(() => b.state.files[0] === mine)
 })
+
+test('leave cancels the outstanding long poll before releasing the seat', async t => {
+  const { client } = await service(t,{pollMs:3000})
+  let polling, pendingAtLeave
+  const user=client({
+    fetch(url,init){
+      const {type}=JSON.parse(init.body)
+      if(type==='poll')polling=init.signal
+      if(type==='leave')pendingAtLeave=!polling?.aborted
+      return fetch(url,init)
+    },
+  })
+  await user.create('모리')
+  await until(()=>!!polling)
+  await user.leave()
+  assert.equal(pendingAtLeave,false)
+  assert.equal(user.state,null)
+})

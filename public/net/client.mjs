@@ -156,6 +156,9 @@ export class RoomClient {
     try {
       if (this.state) {
         if (this.pending && this.connected) await this.flush()
+        // 방을 비운 뒤에 이전 poll 응답이 401로 돌아오지 않게 먼저 연결을 닫는다.
+        this.dispose()
+        this.life = new AbortController()
         await this.request({ type: 'leave' })
       }
     } finally { this.clear() }
