@@ -19,6 +19,7 @@
     "test:browser:auth": "node scripts/browser-auth.mjs",
     "test:browser:all": "node scripts/browser.mjs --all",
     "dev:lan": "node --env-file-if-exists=.env scripts/lan.mjs",
-    "test:browser:software": "node scripts/browser.mjs --software"
+    "test:browser:software": "node scripts/browser.mjs --software",
+    "package": "python3 scripts/package.py"
   }
 }

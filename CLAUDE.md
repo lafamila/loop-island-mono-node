@@ -37,3 +37,5 @@
 ## Build Artifact Retention
 
 [.build-artifacts.json](.build-artifacts.json)을 따른다. 소스 직접 실행이라 별도 번들이 없다. 편집 가능한 Blender 원본과 게임에 쓰이는 모델은 함께 관리한다.
+
+소스 배포본은 `scripts/package.py`로 `dist/Loop-Island.zip` 하나를 생성한다. Git에 등록한 배포 대상 파일만 담으며 전용 임시 디렉터리에서 압축 해제 후 다시 검사한다. 생성 시 루트 build-artifacts helper의 `game-source-zip` 그룹을 사용한다.

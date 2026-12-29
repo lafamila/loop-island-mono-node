@@ -115,3 +115,14 @@ docker run --name loop-island --env-file .env -e HOST=0.0.0.0 -e PORT=3056 -e DA
 상태 확인 주소는 `GET /healthz`다. SQLite 스키마는 계정 저장소를 처음 열 때 생성된다. 별도 시드, 외부 DB 마이그레이션과 루트 compose 등록은 필요 없다. 운영에서는 HTTPS 프록시가 원래 Host를 유지해야 하며 방과 세션을 담당하는 프로세스는 한 대만 둔다. 서버를 재시작하면 진행 기록은 남고 방과 로그인 세션은 끝난다.
 
 [검증한 환경과 결과](docs/verification.md)
+
+## 압축본으로 실행하기
+
+`Loop-Island.zip`을 풀고 압축 안의 `Loop-Island` 디렉터리에서 `npm run dev`를 실행한다. 손님 모드에서 전체 캠페인과 협동 월드를 이용할 수 있다. 편집 가능한 Blender 원본과 모델 제작 스크립트도 들어 있다. 실제 OhAuth 임시 로그인은 별도로 설치된 이웃 워크스페이스의 인증 서버가 필요하다. 압축본에는 계정, 회원 정보, 실제 환경 파일과 서비스 시크릿이 없다.
+
+워크스페이스에서 최신 압축본을 다시 만들려면 게임 저장소에서 다음 명령을 실행한다.
+
+```sh
+python3 ../.agents/skills/build-artifacts/scripts/artifacts.py build loop-island-web-node \
+  --group game-source-zip --output dist/Loop-Island.zip -- npm run package
+```

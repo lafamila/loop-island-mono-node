@@ -1,4 +1,11 @@
 {
   "version": 1,
-  "groups": []
+  "groups": [
+    {
+      "id": "game-source-zip",
+      "description": "검증한 루프 아일랜드 게임과 편집 가능한 Blender 원본",
+      "strategy": "in_place",
+      "paths": ["dist/Loop-Island.zip"]
+    }
+  ]
 }
