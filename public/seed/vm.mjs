@@ -5,11 +5,13 @@ import { display, snapshot, checkBool, checkNumber, arrayIndex, binary } from '.
 const scope = () => ({ bindings: new Map(), remaining: 0 })
 
 export class VM {
-  constructor(code, dispatch, builtins, onTrace) {
+  constructor(code, dispatch, { builtins, onTrace, actions, onPrint }) {
     this.code = code
     this.dispatch = dispatch
     this.builtins = builtins
     this.onTrace = onTrace
+    this.onPrint = onPrint
+    this.actions = new Set(actions)
     this.global = scope()
     this.features = new Set()
     this.output = []
@@ -27,8 +29,8 @@ export class VM {
     throw error
   }
 
-  run() {
-    this.execute(null, [], null, 0)
+  *run() {
+    yield* this.execute(null, [], null, 0)
     return {
       output: this.output, features: [...this.features], steps: this.steps,
       variables: snapshot([this.global]),
@@ -98,31 +100,32 @@ export class VM {
     binding.value = value
   }
 
-  invoke(group, args, self, depth) {
+  *invoke(group, args, self, depth) {
     if (depth >= 64) this.fail('함수가 너무 깊이 호출됐어요. 재귀를 멈출 조건을 확인해 주세요.')
     const fn = this.dispatch.choose(group, args, this.fail)
     this.features.add(fn.isConstructor ? 'constructor' : 'function')
     if (fn.result) this.features.add('type')
     if (group.length > 1) this.features.add('overload')
     if (fn.overrides) this.features.add('override')
-    return this.execute(fn, args, self, depth + 1)
+    return yield* this.execute(fn, args, self, depth + 1)
   }
 
-  construct(name, args, instance, depth) {
+  *construct(name, args, instance, depth) {
     const group = this.dispatch.classes.get(name).methods.get('constructor')
-    if (group) this.invoke(group, args, instance, depth)
+    if (group) yield* this.invoke(group, args, instance, depth)
     else if (args.length) this.fail(name + '에는 인자를 받는 생성자가 없어요. 괄호를 비워 주세요.')
   }
 
-  call(name, args, scopes, depth) {
+  *call(name, args, scopes, depth) {
     const group = this.dispatch.globals.get(name)
-    if (group) return this.invoke(group, args, null, depth)
+    if (group) return yield* this.invoke(group, args, null, depth)
     this.trace(scopes)
     const first = args[0]
     if (name === 'print') {
       if (this.output.length >= 128) this.fail('출력은 128줄까지 볼 수 있어요. 반복문 안의 print를 확인해 주세요.')
       const line = args.map(v => display(this.value(v), 512, false)).join(' ')
       this.output.push(line.length > 512 ? line.slice(0, 511) + '…' : line)
+      this.onPrint?.(this.output.at(-1))
       return
     }
     if (name === 'len') {
@@ -144,16 +147,20 @@ export class VM {
       this.fail(name + ' 함수를 찾지 못했어요. 철자와 대소문자를 확인해 주세요.')
     }
     const incoming = args.map(v => this.copy(v))
+    const action = this.actions.has(name) ? { name, args: structuredClone(incoming) } : null
     let result
     try {
       result = this.builtins[name](...incoming)
     } catch (error) {
       this.fail(error?.message || name + ' 명령을 실행하지 못했어요.')
     }
-    if (result !== undefined) return this.copy(result)
+    // 인자와 반환값을 먼저 분리한다. 다음 박자에서만 이후 명령이 새 지도를 본다.
+    if (result !== undefined) result = this.copy(result)
+    if (action) yield action
+    return result
   }
 
-  execute(fn, params, self, depth) {
+  *execute(fn, params, self, depth) {
     const scopes = [this.global]
     const stack = []
     let pc = fn ? fn.start : 0
@@ -265,17 +272,17 @@ export class VM {
         }
         case 'CALL': case 'NEW': case 'METHOD': case 'SUPER': case 'SUPER_METHOD': {
           const args = stack.splice(stack.length - count, count)
-          if (op === 'CALL') stack.push(this.call(arg, args, scopes, depth))
+          if (op === 'CALL') stack.push(yield* this.call(arg, args, scopes, depth))
           else if (op === 'NEW') {
             this.features.add('class')
             if (this.dispatch.classes.get(arg).parent) this.features.add('inheritance')
             const instance = new Instance(arg)
-            this.construct(arg, args, instance, depth)
+            yield* this.construct(arg, args, instance, depth)
             stack.push(instance)
           } else if (op === 'SUPER') {
             if (calledSuper) this.fail('부모 생성자는 한 번만 호출할 수 있어요.')
             calledSuper = true
-            this.construct(this.dispatch.classes.get(fn.owner).parent, args, self, depth)
+            yield* this.construct(this.dispatch.classes.get(fn.owner).parent, args, self, depth)
             stack.push(undefined)
           } else {
             const obj = op === 'METHOD' ? stack.pop() : self
@@ -283,7 +290,7 @@ export class VM {
             const owner = op === 'METHOD' ? obj.name : this.dispatch.classes.get(fn.owner).parent
             const group = this.dispatch.classes.get(owner).methods.get(arg)
             if (!group) this.fail(owner + '에 ' + arg + ' 메서드가 없어요.')
-            stack.push(this.invoke(group, args, obj, depth))
+            stack.push(yield* this.invoke(group, args, obj, depth))
           }
           break
         }
