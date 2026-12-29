@@ -5,6 +5,7 @@ import { extname, isAbsolute, join, relative, sep } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { createGzip } from 'node:zlib'
+import { attachRooms } from './network.mjs'
 
 const mime = {
   '.html': 'text/html; charset=utf-8',
@@ -54,13 +55,14 @@ function byteRange(value, size) {
   return start <= end ? { start, end } : null
 }
 
-async function serve(root, req, res) {
+async function serve(root, roomApi, req, res) {
   res.setHeader('Content-Security-Policy', policy)
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin')
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('Referrer-Policy', 'no-referrer')
   res.setHeader('Cache-Control', 'no-store')
+  if (req.url === '/api/room') return roomApi(req, res)
   if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405, { Allow: 'GET, HEAD' }).end()
 
   const path = decodeURIComponent(req.url.split('?', 1)[0])
@@ -100,14 +102,16 @@ async function serve(root, req, res) {
   else await pipeline(stream, res)
 }
 
-export function createServer(directory = fileURLToPath(new URL('../public/', import.meta.url))) {
+export function createServer(directory = fileURLToPath(new URL('../public/', import.meta.url)), roomOptions = {}) {
   const root = realpathSync(directory)
-  return httpServer((req, res) => {
-    serve(root, req, res).catch(error => {
+  const server = httpServer((req, res) => {
+    serve(root, roomApi, req, res).catch(error => {
       if (res.headersSent || res.destroyed) return res.destroy()
       if (error instanceof URIError) return res.writeHead(400).end()
       if (['ENOENT', 'ENOTDIR', 'EACCES', 'ELOOP', 'ENAMETOOLONG'].includes(error.code)) return res.writeHead(404).end()
       res.writeHead(500).end()
     })
   })
+  const roomApi = attachRooms(server, roomOptions)
+  return server
 }
