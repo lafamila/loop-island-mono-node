@@ -20,6 +20,7 @@
     "test:browser:all": "node scripts/browser.mjs --all",
     "dev:lan": "node --env-file-if-exists=.env scripts/lan.mjs",
     "test:browser:software": "node scripts/browser.mjs --software",
-    "package": "python3 scripts/package.py"
+    "package": "python3 scripts/package.py",
+    "test:browser:memory": "node scripts/browser-memory.mjs"
   }
 }
