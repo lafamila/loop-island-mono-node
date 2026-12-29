@@ -1,4 +1,5 @@
-import { $, activate, action, confirmAction, dialog, esc, modal, pad, pause, rich } from './dom.mjs'
+import { MemoryTape } from './memory-tape.mjs'
+import { $, activate, action, confirmAction, dialog, esc, modal, pad, rich } from './dom.mjs'
 import { icon } from './icons.mjs'
 import { btn } from './workbench.mjs'
 import { execute, interrupt } from './execute.mjs'
@@ -17,14 +18,16 @@ const speeds = [0.5, 1, 2, 4]
 const moves = { step: 488, jump: 632, left: 350, right: 350 }
 
 export function solo({ world, bench, sound, save }) {
-  const { editor } = bench
+  const { editor, memory } = bench
   const { data, write } = save,
     { settings } = data
   let level = levels[data.current - 1],
     job = 0,
     queue,
     index = 0,
-    cursor = 0,
+    granular = false,
+    completed = false,
+    nextLine,
     waiting = false,
     playback = 'edit'
   let frame,
@@ -36,26 +39,31 @@ export function solo({ world, bench, sound, save }) {
   }
   function status(mode) {
     playback = mode
+    memory.mode(waiting && mode !== 'playing' ? 'busy' : mode)
     const busy = mode === 'playing' || mode === 'loading'
+    const limit = mode === 'limited'
     const paused = mode === 'paused',
       step = mode === 'step'
     editor.lock(busy || paused)
     btn('compile').disabled = busy || paused
     btn('run').disabled = mode === 'loading'
-    btn('step').disabled = busy || paused || waiting
-    $('stop').hidden = !busy && !paused && !step
-    $('step').hidden = busy || paused
+    btn('step').disabled = busy || waiting || limit
+    $('stop').hidden = !busy && !paused && !step && !limit
+    $('step').hidden = busy || limit
+    $('step').title = '다음 코드 한 줄 실행'
     $('run').classList.toggle('running', mode === 'playing')
     action(
       'run',
       mode === 'playing' ? 'pause' : 'play',
-      mode === 'loading'
-        ? '컴파일 중…'
-        : mode === 'playing'
-          ? '일시 정지'
-          : paused || step
-            ? '계속 실행'
-            : '실행하기',
+      limit
+        ? '전체 결과 보기'
+        : mode === 'loading'
+          ? '컴파일 중…'
+          : mode === 'playing'
+            ? '일시 정지'
+            : paused || step
+              ? '계속 실행'
+              : '실행하기',
     )
     $('speed').textContent = settings.speed + '×'
     $('speed').setAttribute('aria-label', '실행 속도 ' + settings.speed + '배')
@@ -63,6 +71,7 @@ export function solo({ world, bench, sound, save }) {
   function cancel() {
     job++
     clearTimeout(starTimer)
+    clearTimeout(nextLine)
     queue = null
     waiting = false
     interrupt()
@@ -98,6 +107,7 @@ export function solo({ world, bench, sound, save }) {
     level = levels[id - 1]
     data.current = id
     passes = []
+    memory.bind({ seek, play: () => start(), step: () => start(true) })
     bench.stage(level)
     status('edit')
     editor.load(data.drafts[id] ?? level.starter)
@@ -116,92 +126,177 @@ export function solo({ world, bench, sound, save }) {
     status('edit')
     if (result.error) bench.diagnose(result.error)
     else bench.feedback(result.message, '')
-    queue = null
+    completed = true
     sound.fx('fail')
   }
-  async function start(once = false) {
-    if (playback === 'loading') return
-    if (playback === 'playing' || playback === 'paused') {
-      if (once) return
-      const pauseIt = playback === 'playing'
-      world.pause(pauseIt)
-      status(pauseIt ? 'paused' : 'playing')
+  function seek(position) {
+    if (!queue || playback === 'loading') return
+    job++
+    clearTimeout(starTimer)
+    clearTimeout(nextLine)
+    waiting = false
+    const { tape, result } = queue[index]
+    tape.seek(position)
+    completed = tape.ended && !tape.limited && (!result.ok || index === queue.length - 1)
+    passes[bench.map] = tape.ended && !tape.limited && result.ok
+    bench.showMap(bench.map, passes)
+    frame = result.frames[tape.actionIndex]
+    world.show(frame)
+    bench.feedback()
+    granular = true
+    bench.score(frame)
+    bench.line(tape, result, 0, true)
+    if (tape.ended && tape.limited) {
+      limitReached()
       return
     }
-    if (waiting) return
-    let id = job
-    if (!queue) {
+    if (tape.ended) {
+      bench.complete(result)
+      if (result.error) bench.diagnose(result.error)
+      else bench.feedback(result.message, result.ok ? 'info' : '')
+    }
+    status(completed ? 'edit' : 'step')
+  }
+  function limitReached() {
+    status('limited')
+    bench.feedback('시각화 기록 한도까지 왔어요. 남은 실행 결과는 전체 결과 보기에서 확인하세요.', 'info')
+  }
+  function showRemainder() {
+    const { tape, result } = queue[index]
+    frame = result.frames.at(-1)
+    world.show(frame)
+    bench.score(frame)
+    memory.show(tape, result.output, '마지막으로 기록한 칸이에요. 게임에는 전체 실행 결과를 표시했어요.')
+    status('step')
+    finishMap()
+  }
+  async function start(once = false) {
+    if (playback === 'limited') {
+      if (!once) showRemainder()
+      return
+    }
+    if (playback === 'loading') return
+    if (playback === 'playing') {
+      if (!once) {
+        clearTimeout(nextLine)
+        status('paused')
+      }
+      return
+    }
+    if (waiting) {
+      if (!once) status('playing')
+      return
+    }
+    if (!queue || completed) {
       resetView()
-      id = job
+      const id = job
       status('loading')
       sound.fx('tap')
       const compiled = await execute('solo', level.id, editor.value)
       if (!compiled || id !== job) return
       if (compiled.error) {
+        memory.show(null, [], '코드를 고친 뒤 다시 실행해 보세요.')
         fail(compiled)
         return
       }
       const selected = bench.map
-      queue = [selected, ...compiled.results.map((_, i) => i).filter((i) => i !== selected)].map((i) => ({
-        map: i,
-        result: compiled.results[i],
-      }))
-      index = cursor = 0
+      queue = [selected, ...compiled.results.map((_, i) => i).filter((i) => i !== selected)].map((map) => {
+        const result = compiled.results[map]
+        return { map, result, tape: new MemoryTape(result.timeline, result.traceLimited) }
+      })
+      index = 0
+      granular = false
+      completed = false
     }
+    if (once && queue[index].tape.writes.size) memory.auto()
+    granular ||= once || memory.open
     status(once ? 'step' : 'playing')
-    waiting = true
-    btn('step').disabled = true
-    while (id === job && queue && index < queue.length) {
-      const { result, map } = queue[index]
-      if (map !== bench.map) {
-        chooseMap(map)
-        bench.feedback('같은 코드로 지도 ' + (map + 1) + '을 확인해요.', 'info')
-        await pause(345 / settings.speed)
-      }
-      if (id !== job) return
-      while (cursor < result.frames.length - 1) {
-        if (id !== job) return
-        while (playback === 'paused' && id === job) await pause(50)
-        if (id !== job) return
-        const next = result.frames[++cursor]
-        bench.inspect(next, cursor, result.output)
-        const ms = (moves[next.action] || 400) / settings.speed
-        sound.fx(next.action)
-        await world.move(next, ms)
-        if (id !== job) return
-        const picked = next.collected !== frame.collected
-        if (picked) sound.fx('star')
-        else if (next.bridge !== frame.bridge) sound.fx('switch')
-        frame = next
-        bench.score(frame, picked)
-        if (once && cursor < result.frames.length - 1) {
-          waiting = false
-          status('step')
-          return
-        }
-      }
-      bench.badges(result.features)
-      bench.complete(result)
-      if (!result.ok) {
-        waiting = false
-        fail(result)
-        return
-      }
-      passes[map] = true
-      bench.showMap(map, passes)
+    await advance()
+  }
+  function schedule(ms) {
+    if (playback !== 'playing') return
+    const id = job
+    nextLine = setTimeout(() => {
+      if (job === id && playback === 'playing') advance()
+    }, ms / settings.speed)
+  }
+  async function advance() {
+    const id = job
+    if (passes[queue[index].map] && index < queue.length - 1) {
       index++
-      cursor = 0
-      if (once && index < queue.length) {
-        waiting = false
-        status('step')
-        bench.feedback('이 지도는 통과했어요. 다음 행동부터 다른 지도를 확인해요.', 'info')
-        return
-      }
+      chooseMap(queue[index].map)
+      bench.clear()
+      status(playback)
+      bench.feedback('같은 코드로 지도 ' + (bench.map + 1) + '을 확인해요.', 'info')
     }
-    if (id !== job || !queue) return
-    const count = Math.max(...queue.map((item) => item.result.actions))
-    queue = null
+    const { tape, result } = queue[index]
+    waiting = true
+    status(playback)
+    // A closed monitor can skip calculations between animations. Stepping
+    // and the open monitor always consume exactly one executed source line.
+    granular ||= memory.open
+    const perLine = granular
+    const before = tape.actionIndex
+    const target = perLine ? tape.position + 1 : tape.positionForAction(before + 1)
+    const event = tape.seek(target)
+    const to = tape.actionIndex
+    if (!event)
+      memory.show(
+        tape,
+        result.output,
+        tape.limited ? '시각화 기록 한도에 도달했어요.' : '실행할 코드가 없어요.',
+      )
+    else if (before === to) bench.line(tape, result)
+    else {
+      // Inspect each physical action before publishing any print left at the end of this line.
+      memory.show(tape, result.output)
+    }
+    for (let i = before + 1; i <= to; i++) {
+      const next = result.frames[i]
+      bench.inspect(next, i, result.output)
+      sound.fx(next.action)
+      await world.move(next, (moves[next.action] || 400) / settings.speed)
+      if (id !== job) return
+      const picked = next.collected !== frame.collected
+      if (picked) sound.fx('star')
+      else if (next.bridge !== frame.bridge) sound.fx('switch')
+      frame = next
+      bench.score(frame, picked)
+    }
     waiting = false
+    if (event && before !== to) bench.line(tape, result)
+    if (!tape.ended) {
+      status(playback)
+      schedule(before !== to ? (perLine ? 135 : 0) : 650)
+      return
+    }
+    if (tape.limited) {
+      if (perLine) return limitReached()
+      frame = result.frames.at(-1)
+      world.show(frame)
+      bench.score(frame)
+    }
+    finishMap()
+  }
+  function finishMap() {
+    const id = job
+    const { result, map } = queue[index]
+    bench.badges(result.features)
+    bench.complete(result)
+    if (!result.ok) {
+      fail(result)
+      return
+    }
+    passes[map] = true
+    bench.showMap(map, passes)
+    if (index < queue.length - 1) {
+      status(playback)
+      bench.feedback('이 지도를 통과했어요. 다음 줄부터 새 지도에서 시작해요.', 'info')
+      schedule(660)
+      return
+    }
+    completed = true
+    const count = Math.max(...queue.map((item) => item.result.actions))
     status('edit')
     world.celebrate()
     const best = data.best[level.id]
@@ -213,12 +308,20 @@ export function solo({ world, bench, sound, save }) {
     write()
     sound.fx('win')
     bench.feedback('성공! ' + count + '번의 행동으로 길을 완성했어요.', 'info')
-    starTimer = setTimeout(
-      () => {
-        if (id === job) win(count, medals, newHat)
-      },
-      settings.reduced ? 80 : 760,
-    )
+    if (memory.open) {
+      const show = document.createElement('button')
+      show.textContent = '결과 보기'
+      show.className = 'returnResult'
+      show.onclick = () => win(count, medals, newHat)
+      $('feedback').append(show)
+    } else {
+      starTimer = setTimeout(
+        () => {
+          if (id === job) win(count, medals, newHat)
+        },
+        settings.reduced ? 80 : 760,
+      )
+    }
   }
   function win(count, medals, hat) {
     const final = level.id === levels.length,

@@ -1,4 +1,5 @@
-import {describeBoard} from '../game/description.mjs'
+import { memoryDock } from './memory.mjs'
+import { describeBoard } from '../game/description.mjs'
 import { $, esc, rich, pad, activate, modal, dialog, toast } from './dom.mjs'
 import { icon } from './icons.mjs'
 import { createEditor } from './editor.mjs'
@@ -31,6 +32,7 @@ const glyph = { step: 'step', left: 'left', right: 'right', jump: 'jump', wait: 
 export const btn = (id) => /** @type {HTMLButtonElement} */ ($(id))
 export function workbench(onChange, onCursor, world) {
   const editor = createEditor(onChange, onCursor)
+  const memory = memoryDock()
   let current,
     map = 0,
     tab = '',
@@ -73,7 +75,12 @@ export function workbench(onChange, onCursor, world) {
     editor.highlight()
     editor.lock(false)
     $('log').innerHTML = '<p>코드를 실행하면 동작과 print() 출력이 여기에 남아요.</p>'
-    $('watch').innerHTML = '<p>코드를 한 단계씩 실행하면 그때의 변수 값을 볼 수 있어요.</p>'
+    $('watch').innerHTML =
+      '<p>한 줄씩 실행하면 현재 변수 값을 볼 수 있어요.</p><button type="button" class="watch-visualize">' +
+      icon('chip', 16) +
+      '메모리 시각화 열기</button>'
+    $('watch').querySelector('button').onclick = () => memory.toggle(true)
+    memory.show(null)
     for (const el of $('tasks').querySelectorAll('button')) el.classList.remove('done')
   }
   function score(frame, animate = false) {
@@ -224,7 +231,7 @@ export function workbench(onChange, onCursor, world) {
     $('log').append(row)
   }
   function inspect(frame, at, lines = []) {
-    if (at === 1) {
+    if (at === 1 && !printed) {
       $('log').textContent = ''
       printed = 0
       finished = null
@@ -234,6 +241,34 @@ export function workbench(onChange, onCursor, world) {
     variables(frame.variables)
     $('log').scrollTop = $('log').scrollHeight
     editor.highlight(frame.line)
+  }
+  function line(tape, result, file = 0, rebuilding = false) {
+    const { event, actionIndex } = tape
+    const lines = coop ? result.output[file] : result.output
+    if (rebuilding || (tape.position <= 1 && !actionIndex)) {
+      printed = 0
+      finished = null
+      $('log').textContent = ''
+      if (rebuilding) {
+        finished = { result, file }
+        if (result.actions) addRow(coop ? result.frames[0].bots[file] : result.frames[0], 0)
+        for (let i = 1; i <= actionIndex; i++) {
+          const f = result.frames[i]
+          const actor = coop ? f.bots[file] : f
+          printThrough(lines, actor.printed)
+          addRow(actor, i)
+        }
+        for (const button of $('log').querySelectorAll('button')) button.disabled = false
+        $('log')
+          .querySelector('[data-frame="' + actionIndex + '"]')
+          ?.setAttribute('aria-current', 'step')
+      }
+    }
+    printThrough(lines, event?.printed ?? 0)
+    $('log').scrollTop = $('log').scrollHeight
+    variables(tape.variables)
+    editor.highlight(event?.line ?? 0, event?.error ? 'error' : 'running')
+    memory.show(tape, lines)
   }
   function complete(result, file = 0, reveal = true) {
     const log = $('log')
@@ -255,7 +290,9 @@ export function workbench(onChange, onCursor, world) {
     }
     printThrough(lines, lines.length)
     const last = result.frames.at(-1)
-    variables(result.variables ?? last.bots?.[file]?.variables ?? last.variables)
+    const tape = memory.tape
+    const visible = tape?.ended && !tape.limited ? tape.variables : null
+    variables(visible ?? result.variables ?? last.bots?.[file]?.variables ?? last.variables)
     if (!result.actions && !lines.length) log.innerHTML = '<p>실행한 명령과 출력이 없어요.</p>'
     if (lines.length && reveal) switchTo('log')
     log.scrollTop = log.scrollHeight
@@ -265,29 +302,28 @@ export function workbench(onChange, onCursor, world) {
     if (!finished || !row || editor.input.readOnly) return
     const i = Number(row.getAttribute('data-frame'))
     const { result, file } = finished
-    const frame = result.frames[i]
-    if (!frame) return
-    const bot = frame.bots?.[file] ?? frame
-    $('log').querySelector('[aria-current]')?.removeAttribute('aria-current')
-    row.setAttribute('aria-current', 'step')
-    editor.highlight(bot.line)
-    variables(bot.variables)
-    world.show(frame)
-    score(frame)
-    if (i === result.actions) {
-      if (result.error && (!coop || result.error.player === file)) diagnose(result.error)
-      else feedback(result.message, result.ok ? 'info' : result.error ? 'error' : '')
-      if (result.variables) variables(result.variables)
-      return
+    const tape = memory.tape
+    if (!tape || !result.frames[i]) return
+    const position = tape.positionForAction(i)
+    memory.seek(position)
+    if (tape.actionIndex !== i) {
+      // A single source line can move twice. Co-op files can also finish
+      // before the partner. Preserve the physical frame selected in the log.
+      world.show(result.frames[i])
+      score(result.frames[i])
+      const step = coop ? result.frames[i].bots[file] : result.frames[i]
+      variables(step.variables)
+      $('log').querySelector('[aria-current]')?.removeAttribute('aria-current')
+      $('log')
+        .querySelector('[data-frame="' + i + '"]')
+        ?.setAttribute('aria-current', 'step')
     }
+    if (position === tape.length) return
     feedback('다시 보기 · ' + i + ' / ' + result.actions + (coop ? '박자' : '행동'), 'info')
     const latest = document.createElement('button')
     latest.textContent = '마지막 결과로'
     latest.className = 'returnResult'
-    latest.onclick = () =>
-      $('log')
-        .querySelector('[data-frame="' + result.actions + '"]')
-        ['click']()
+    latest.onclick = () => memory.seek(tape.length)
     $('feedback').append(latest)
   }
   function badges(features = []) {
@@ -345,6 +381,8 @@ export function workbench(onChange, onCursor, world) {
   $('compile').onclick = () => compileOnly().catch(() => toast('컴파일러를 열 수 없어요.'))
   return {
     editor,
+    memory,
+    line,
     stage,
     score,
     expand,

@@ -94,7 +94,9 @@ export function createEditor(changed, selection) {
   }
   function refreshLines(force = false) {
     const pos = where()
-    $('cursor').textContent = pos.line + '행 ' + pos.column + '열'
+    $('cursor').textContent = row
+      ? (mark === 'error' ? '오류 ' : '실행 ') + row + '행'
+      : pos.line + '행 ' + pos.column + '열'
     focusLine = row || pos.line
     glow.hidden = !row && document.activeElement !== input
     glow.className = mark
@@ -239,7 +241,10 @@ export function createEditor(changed, selection) {
   })
   $('undo').onclick = () => history(true)
   $('redo').onclick = () => history(false)
-  new ResizeObserver(() => refreshLines()).observe(input)
+  new ResizeObserver(() => {
+    refreshLines()
+    if (row) scrollToLine(row)
+  }).observe(input)
 
   return {
     input,

@@ -30,6 +30,8 @@ const paths = {
   rightCam: 'M17.5 6.5l4 4-4 4M21 10.5c-5.1-4-18-2.8-18 2 0 2.7 5.1 5.3 11.6 4.4',
   top: 'M2 8l10-5 10 5-10 5z M2 12l10 5 10-5M2 16l10 5 10-5',
   reset: 'M4 4v6h6M4.3 9.2A8.3 8.3 0 1 1 5 16',
+  lock: 'M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2zM7 10V7a5 5 0 0 1 10 0v3M12 14v3',
+  prev: 'M20 5L9.1 12 20 19zM5 5v14',
   undo: 'M9 5L3 11l6 6M3 11h10a7 7 0 0 1 7 7',
   redo: 'M15 5l6 6-6 6M21 11H11a7 7 0 0 0-7 7',
   code: 'M6.4 6.8L1 12l5.4 5.2M17.6 6.8L23 12l-5.4 5.2M14.3 3l-4.5 18',
@@ -61,7 +63,7 @@ const paths = {
   send: 'M3 4l18 8-18 8 2-8zM5 12h8',
 }
 export function icon(name, size = 20) {
-  const fill = ['play', 'stop', 'pause', 'star', 'skip'].includes(name) ? 'currentColor' : 'none'
+  const fill = ['play', 'stop', 'pause', 'star', 'skip', 'prev'].includes(name) ? 'currentColor' : 'none'
   return (
     '<svg aria-hidden="true" width="' +
     size +
