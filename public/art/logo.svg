@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 285 76" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <title>Loop Island</title>
+  <defs>
+    <path id="loop" d="M17 17v33H34M62 38a10.6 12.5 0 1 1-21.2 0 10.6 12.5 0 1 1 21.2 0M91 38a10.6 12.5 0 1 1-21.2 0 10.6 12.5 0 1 1 21.2 0M100.8 26v36m.2-24a10.85 12.5 0 1 0 21.7 0 10.85 12.5 0 1 0-21.7 0"/>
+    <path id="isle" d="M141 16h13m-6.5 1v32m-7 1h14M180.5 28.4c-6.2-5.7-18.3-3-17.7 3.7.7 7.9 17.7 4 17.8 12 .1 7.2-12.9 8.3-18.8 3.3M190.6 15v35M221.3 26.2v24m-.6-12.2a10.3 12.3 0 1 0-20.6 0 10.3 12.3 0 1 0 20.6 0M231 26.2v24m0-12.6c.7-14 19.6-17.7 19.6-2.5v15M280 15v35m-.5-12a10.45 12.3 0 1 0-20.9 0 10.45 12.3 0 1 0 20.9 0"/>
+    <g id="letters"><use href="#loop"/><use href="#isle"/></g>
+  </defs>
+  <g transform="translate(-1 2) skewX(-6) scale(.976 1)">
+    <use href="#letters" stroke="#173957" stroke-width="18" transform="translate(0 4)"/>
+    <use href="#letters" stroke="#173957" stroke-width="18"/>
+    <use href="#loop" stroke="#9debee" stroke-width="10.4" transform="translate(0 1.7)"/>
+    <use href="#loop" stroke="#fffef4" stroke-width="9.7"/>
+    <use href="#isle" stroke="#ed8e23" stroke-width="10.3" transform="translate(0 1.7)"/>
+    <use href="#isle" stroke="#ffda4c" stroke-width="9.3"/>
+  </g>
+  <g stroke="#173957" stroke-width="3.5">
+    <path d="M66 21Q45 22 46 7Q63 5 66 21" fill="#91dc36"/>
+    <path d="M65 21Q64 3 84 3Q84 20 65 21" fill="#79d734"/>
+  </g>
+  <path d="M69 16Q70 8 81 6Q77 11 69 16" fill="#ccf97a"/>
+</svg>

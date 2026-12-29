@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#77cafa" />
+    <meta
+      name="description"
+      content="모리와 나리의 하늘섬 코딩 모험. 작은 언어 Seed로 길을 만들고 친구와 등대를 밝히세요."
+    />
+    <title>루프 아일랜드 · Loop Island</title>
+    <link rel="icon" href="/art/mark.svg" />
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/pretendard.woff2" crossorigin />
+    <link rel="preload" as="image" href="/art/sky.png" />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/ui/dialogs.css" />
+    <link rel="stylesheet" href="/ui/coop.css" />
+  </head>
+  <body>
+    <div id="sky"></div>
+    <header class="bar">
+      <img src="/art/logo.svg" id="logo" width="222" height="59" alt="Loop Island · 루프 아일랜드" />
+      <nav aria-label="게임 모드">
+        <button type="button" id="stages" class="glass" title="전체 스테이지" aria-label="스테이지">
+          <i data-icon="map"></i><span>스테이지</span>
+        </button>
+        <button type="button" id="together" class="glass" aria-label="협동 월드">
+          <i data-icon="friends"></i><span>협동 월드</span>
+        </button>
+      </nav>
+      <div class="tools">
+        <button type="button" id="account" class="glass" aria-label="OhAuth 로그인">
+          <i data-icon="user"></i><span>로그인</span>
+        </button>
+        <button type="button" id="manual" class="glass" title="Seed 문법 사전" aria-label="문법 사전">
+          <i data-icon="book"></i><span>문법 사전</span>
+        </button>
+        <button type="button" id="audio" class="glass circle" aria-label="소리 끄기" title="소리 끄기">
+          <i data-icon="sound"></i>
+        </button>
+        <button type="button" id="settings" class="glass circle" title="설정" aria-label="설정">
+          <i data-icon="settings" data-size="21"></i>
+        </button>
+      </div>
+    </header>
+    <main>
+      <section class="field" aria-label="3D 하늘섬">
+        <canvas
+          id="world"
+          aria-describedby="mapText"
+          tabindex="0"
+          aria-label="3D 섬. 드래그하거나 방향키를 눌러 카메라를 움직이고 Home으로 되돌려요."
+        ></canvas>
+        <div id="mapText" class="sr"></div>
+        <div id="floating"></div>
+        <div id="load" role="status">섬을 깨우는 중…</div>
+        <article class="mission">
+          <div class="eyebrow"><span id="number">STAGE 01</span><span id="region">푸른 초원</span></div>
+          <h1 id="title">첫 번째 별빛</h1>
+          <button
+            type="button"
+            id="shortGoal"
+            aria-expanded="true"
+            aria-label="목표 접기"
+            aria-controls="goal"
+          >
+            <i data-icon="down" data-size="15"></i>
+          </button>
+          <p id="goal"></p>
+          <div id="tasks"></div>
+          <div id="maps" hidden></div>
+        </article>
+        <div id="score">
+          <i data-icon="star" data-size="27"></i><strong id="got">0</strong><span>/</span><b id="total">3</b>
+        </div>
+        <div class="camera glass" aria-label="카메라">
+          <button type="button" data-camera="left" title="왼쪽으로 돌리기" aria-label="왼쪽으로 돌리기">
+            <i data-icon="leftCam" data-size="23"></i>
+          </button>
+          <button type="button" data-camera="right" title="오른쪽으로 돌리기" aria-label="오른쪽으로 돌리기">
+            <i data-icon="rightCam" data-size="23"></i>
+          </button>
+          <span></span>
+          <button type="button" data-camera="out" title="축소" aria-label="축소">
+            <i data-icon="minus"></i>
+          </button>
+          <button type="button" data-camera="in" title="확대" aria-label="확대">
+            <i data-icon="plus"></i>
+          </button>
+          <button type="button" data-camera="top" title="위에서 보기" aria-label="위에서 보기">
+            <i data-icon="top"></i>
+          </button>
+          <button type="button" data-camera="home" title="시점 초기화" aria-label="시점 초기화">
+            <i data-icon="center"></i>
+          </button>
+        </div>
+        <div id="helper">
+          <img src="/art/mori.png" width="91" height="91" alt="" id="helperImage" />
+          <div class="words">
+            <strong id="speaker">모리</strong>
+            <p id="coach" role="status"></p>
+          </div>
+          <button type="button" id="hint"><i data-icon="bulb" data-size="20"></i>힌트</button>
+        </div>
+        <button type="button" id="mobileHint" class="glass circle" aria-label="힌트">
+          <i data-icon="bulb"></i>
+        </button>
+        <div id="roomHUD" hidden></div>
+      </section>
+      <section class="deck" id="deck" aria-label="Seed 코드 편집기">
+        <div id="files" hidden></div>
+        <div class="filebar">
+          <div class="filename">
+            <i data-icon="code" data-size="23"></i><span id="filename">main.seed</span>
+          </div>
+          <button
+            type="button"
+            id="expand"
+            class="tool"
+            aria-label="편집기 크게 보기"
+            title="편집기 크게 보기"
+          >
+            <i data-icon="full" data-size="17"></i>
+          </button>
+          <button type="button" id="undo" class="tool" title="실행 취소" aria-label="실행 취소">
+            <i data-icon="undo"></i>
+          </button>
+          <button type="button" id="redo" class="tool" title="다시 실행" aria-label="다시 실행">
+            <i data-icon="redo"></i>
+          </button>
+          <button
+            type="button"
+            id="reset"
+            class="tool"
+            title="시작 코드로 되돌리기"
+            aria-label="시작 코드로 되돌리기"
+          >
+            <i data-icon="reset" data-size="18"></i>
+          </button>
+          <button type="button" id="compile" title="Seed 바이트코드로 컴파일">
+            <i data-icon="compile" data-size="16"></i>컴파일
+          </button>
+        </div>
+        <div id="codebox">
+          <div id="lineGlow" hidden></div>
+          <div id="lineNumbers" aria-hidden="true"></div>
+          <div id="codeView">
+            <pre id="paint" aria-hidden="true"></pre>
+            <div id="peerMark" hidden></div>
+          </div>
+          <textarea
+            id="source"
+            wrap="off"
+            autocomplete="off"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck="false"
+            aria-label="Seed 코드"
+            aria-describedby="keyHelp"
+            maxlength="24000"
+          ></textarea>
+          <small id="keyHelp" class="sr"
+            >Tab으로 두 칸 들여쓰기, Escape를 누른 뒤 Tab으로 편집기 벗어나기, Control 또는 Command와 Enter로
+            실행</small
+          >
+        </div>
+        <div class="editor-status">
+          <span id="language"><i data-icon="sprout" data-size="16"></i>Seed</span>
+          <span id="cursor">1행 1열</span>
+          <span id="save"></span>
+        </div>
+        <div id="feedback" hidden role="status"></div>
+        <section id="inspector">
+          <div class="tabs">
+            <button type="button" data-tab="keys" class="active">
+              <i data-icon="puzzle" data-size="17"></i>명령어<span id="howMany" hidden></span>
+            </button>
+            <button type="button" data-tab="log"><i data-icon="terminal" data-size="17"></i>실행 기록</button>
+            <button type="button" data-tab="watch"><i data-icon="eye" data-size="17"></i>변수</button>
+            <button type="button" id="fold" class="tool" aria-label="아래 패널 접기" title="아래 패널 접기">
+              <i data-icon="down" data-size="16"></i>
+            </button>
+          </div>
+          <div class="pane" id="keys"></div>
+          <div class="pane" id="log" hidden></div>
+          <div class="pane" id="watch" hidden></div>
+        </section>
+        <footer id="transport">
+          <button type="button" id="run" class="primary" disabled><i data-icon="play"></i>실행하기</button>
+          <button type="button" id="step" class="secondary" title="다음 행동 실행">
+            <i data-icon="skip" data-size="18"></i>한 단계
+          </button>
+          <button type="button" id="speed" class="secondary" title="실행 속도">1×</button>
+          <button type="button" id="stop" class="secondary" title="실행 중지" aria-label="실행 중지" hidden>
+            <i data-icon="stop" data-size="18"></i>
+          </button>
+        </footer>
+      </section>
+      <aside id="hub" class="deck" hidden></aside>
+    </main>
+    <dialog id="dialog" aria-labelledby="dialogTitle"><div id="dialogBody"></div></dialog>
+    <div id="toast" role="status" hidden></div>
+    <noscript>브라우저에서 자바스크립트를 켜야 모리와 함께할 수 있어요.</noscript>
+    <script type="module" src="/app.mjs"></script>
+  </body>
+</html>

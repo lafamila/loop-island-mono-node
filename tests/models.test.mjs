@@ -1,3 +1,4 @@
+import { describeBoard } from '../public/game/description.mjs'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -129,4 +130,14 @@ test('holding bridge descends instead of rising when the pressure pad is release
     if (land.windmill) assert.equal(scene.items.get('sails').length, 20)
   }
   assert.ok(states[0] > states[1] && states[1] > states[2] && states[2] > states[3])
+})
+
+test('map text describes both players, remaining stars and temporary bridges regardless of camera angle', () => {
+  const solo = initialFrame(levels[0])
+  assert.match(describeBoard(levels[0], 0, solo), /모리 1행 1열, 동쪽.*\n별빛 3개/)
+  const frame = initialDuo(missions[4])
+  const text = describeBoard(missions[4], 0, frame)
+  assert.match(text, /나리 도착/)
+  assert.match(text, /닫힌 다리/)
+  assert.match(describeBoard(missions[4], 0, { ...frame, bridge: true }), /열린 다리/)
 })
