@@ -22,6 +22,9 @@ def check(src):
 
 
 def build():
+    build_id = os.getenv('LOOP_ISLAND_BUILD_ID', '')
+    if build_id and (len(build_id) != 14 or not build_id.isascii() or not build_id.isdigit()):
+        raise ValueError('빌드 ID는 예약한 KST 시각 14자리여야 합니다.')
     paths = subprocess.check_output(['git', 'ls-files', '-z', '--', *ENTRIES], cwd=ROOT)
     files = [Path(name.decode()) for name in paths.split(b'\0') if name]
     if not all((ROOT / item).exists() for item in ENTRIES):
@@ -31,6 +34,7 @@ def build():
         scratch = Path(folder)
         target = scratch / OUTPUT.name
         with ZipFile(target, 'x', compression=ZIP_DEFLATED, compresslevel=8) as archive:
+            archive.comment = build_id.encode('ascii')
             for relative in files:
                 path = ROOT / relative
                 if (path.is_symlink() or not path.resolve().is_relative_to(ROOT)
@@ -40,6 +44,8 @@ def build():
                     raise RuntimeError(f'배포할 수 없는 경로: {relative}')
                 archive.write(path, 'Loop-Island/' + relative.as_posix())
         with ZipFile(target) as archive:
+            if archive.comment.decode('ascii') != build_id:
+                raise RuntimeError('빌드 ID를 확인하세요.')
             if archive.testzip() is not None:
                 raise RuntimeError('압축 파일 검사에 실패했어요.')
             if not archive.getinfo('Loop-Island/루프 아일랜드.command').external_attr >> 16 & 0o100:
