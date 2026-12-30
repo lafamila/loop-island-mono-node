@@ -1,8 +1,11 @@
 import { MemoryTape } from './memory-tape.mjs'
 import { lineReplay } from './line-replay.mjs'
 import { RoomClient, MAX_SOURCE } from '../net/client.mjs'
+import { ComposingInput } from '../net/document.mjs'
+import { shiftCursor } from '../net/operations.mjs'
 import { initialDuo, missions } from '../game/duo.mjs'
 import { roomPanels, names } from './room-panels.mjs'
+import { wonMission } from './room-events.mjs'
 import { execute, interrupt } from './execute.mjs'
 import { icon } from './icons.mjs'
 import { btn } from './workbench.mjs'
@@ -15,7 +18,7 @@ export function cooperative({ one, bench, world, sound, save }) {
     mission,
     playing = false,
     preview = false,
-    composing = false,
+    composing = null,
     ticket = 0,
     report,
     displayed
@@ -149,7 +152,7 @@ export function cooperative({ one, bench, world, sound, save }) {
           ? state.slot === i
             ? '나'
             : '접속 중'
-          : '미접속'
+          : player ? '연결 끊김' : '대기 중'
       el.classList.toggle('active', file === i)
       el.classList.toggle('ready', !!player?.ready)
       const text = player?.name || '친구 대기'
@@ -181,18 +184,20 @@ export function cooperative({ one, bench, world, sound, save }) {
     $('stop').hidden = !active
     btn('stop').disabled = false
     btn('step').disabled = false
-    btn('run').disabled = active || !state.connected || !!state.conflict
+    btn('run').disabled = active || !state.connected || !!state.conflict || (friend && !friend.online)
     $('run').classList.toggle('running', !!me.ready)
     const label = active
       ? preview
         ? '미리 보는 중'
         : '함께 실행 중'
+      : !friend ? '친구 초대'
+      : !friend.online ? '재접속 대기 중'
       : me.ready
         ? '준비 취소'
         : friend?.ready
           ? '함께 실행'
           : '준비하기'
-    action('run', active ? 'play' : me.ready ? 'reset' : friend?.ready ? 'play' : 'check', label)
+    action('run', active ? 'play' : !friend ? 'friends' : me.ready ? 'reset' : friend.ready ? 'play' : 'check', label)
     action('step', memory.open ? 'skip' : 'eye', memory.open ? '한 단계' : '미리 보기')
     $('step').title = memory.open ? '내 화면에서 한 줄 실행' : '두 로봇을 내 화면에서 먼저 실행'
     const sync = state.conflict
@@ -201,6 +206,7 @@ export function cooperative({ one, bench, world, sound, save }) {
         ? '재연결 중…'
         : state.pending
           ? '동기화 중…'
+          : !friend?.online ? '친구 대기 중'
           : me.ready
             ? '친구 준비 대기'
             : friend?.ready
@@ -224,6 +230,7 @@ export function cooperative({ one, bench, world, sound, save }) {
     $('filename').textContent = portraits[file] + '.seed'
     $('helperImage').setAttribute('src', '/art/' + portraits[file] + '.png')
     editor.load(state.files[file], MAX_SOURCE, bookmarks[file])
+    client.cursor(file, editor.input.selectionStart, editor.input.selectionEnd)
     bench.clear()
     const f = frameSlot()
     if (f?.line) editor.highlight(f.line)
@@ -240,21 +247,43 @@ export function cooperative({ one, bench, world, sound, save }) {
     if (state.conflict) panels.conflict()
   }
   function updateCaret(state) {
-    if (composing) return
     const own = state.players[state.slot]
     const other = state.players[1 - state.slot]
     const seen = own.cursor?.file === file ? own.cursor : null
-    if (editor.value !== state.files[file]) {
+    if (composing) composing.receive(state.files[file])
+    else if (editor.value !== state.files[file]) {
       editor.remote(state.files[file], seen)
     }
     const cursor = other?.online && other.cursor?.file === file ? other.cursor : null
-    editor.peer(cursor, other?.name, 1 - state.slot === 1)
+    editor.peer(composing ? composing.peer(cursor) : cursor, other?.name, state.slot === 0)
+    const position = $('peerLocation')
+    const remote = other?.online && other.cursor
+    position.hidden = !remote
+    if (remote) {
+      const line = state.files[remote.file].slice(0, remote.end).split('\n').length
+      const label = other.name + ' · ' + (file === remote.file ? '' : names[remote.file] + ' ') + line + '행'
+      position.classList.toggle('pink', state.slot === 0)
+      if (position.textContent !== label) {
+        position.innerHTML = '<span>' + esc(other.name) + '</span> · ' +
+          (file === remote.file ? '' : names[remote.file] + ' ') + line + '행'
+      }
+      position.title = other.name + ' 님의 커서로 이동 · ' + names[remote.file] + ' ' + line + '행'
+      position.setAttribute('aria-label', position.title)
+    }
+  }
+  $('peerLocation').onclick = () => {
+    const state = client.state
+    const cursor = state?.players[1 - state.slot]?.cursor
+    if (!cursor || !state.mission || composing) return
+    switchFile(cursor.file)
+    editor.reveal(cursor.end)
   }
   editor.input.addEventListener('compositionstart', () => {
-    composing = true
+    if (client.state?.mission) composing = new ComposingInput(editor.value)
   })
   editor.input.addEventListener('compositionend', () => {
-    composing = false
+    if (!composing) return
+    composing = null
     if (client.state?.mission)
       queueMicrotask(() => {
         if (client.state?.mission) updateCaret(client.state)
@@ -279,6 +308,7 @@ export function cooperative({ one, bench, world, sound, save }) {
     status(client.state)
   }
   function roomChanged(state) {
+    composing = null
     clearPlayback()
     discardLines()
     bench.expand(false)
@@ -294,6 +324,7 @@ export function cooperative({ one, bench, world, sound, save }) {
     $('deck').hidden = !mission
     $('roomHUD').hidden = false
     $('files').hidden = !mission
+    $('peerLocation').hidden = true
     memory.bind(mission ? lineActions : null)
     $('stop').hidden = true
     $('stages').innerHTML = icon('map') + '<span>협동 미션</span>'
@@ -308,22 +339,25 @@ export function cooperative({ one, bench, world, sound, save }) {
       if (state.conflict) panels.conflict()
       return
     }
-    panels.hud()
     bench.stage(mission, true)
     displayed = initialDuo(mission)
     bench.score(displayed)
     world.setMap(mission, 0, displayed)
     $('files').innerHTML =
       '<button data-file="0" id="partner0" class="green"></button><button data-file="1" id="partner1" class="pink"></button>'
+    panels.hud()
     activate($('files'), '[data-file]', ({ file }) => switchFile(+file))
     switchFile(state.slot)
   }
   function leave() {
+    composing = null
     if (location.hash.startsWith('#world')) history.replaceState(null, '', location.pathname)
     clearPlayback()
     discardLines()
     bench.expand(false)
     dialog.close()
+    panels.reset()
+    $('peerLocation').hidden = true
     document.body.dataset.mode = 'solo'
     $('floating').textContent = $('hub').textContent = $('files').textContent = ''
     $('stages').innerHTML = icon('map') + '<span>스테이지</span>'
@@ -337,7 +371,7 @@ export function cooperative({ one, bench, world, sound, save }) {
     mission = null
     one.load(save.data.current)
   }
-  function receive(state, prev) {
+  function receive(state, prev, remoteEdits = []) {
     if (!state) {
       leave()
       return
@@ -346,11 +380,27 @@ export function cooperative({ one, bench, world, sound, save }) {
       one.cancel()
       history.replaceState(null, '', location.pathname + '#world=' + state.code)
     }
-    panels.notice(state, prev)
+    const cleared = wonMission(state, prev)
+    if (cleared && !save.data.duo.includes(cleared)) {
+      save.data.duo.push(cleared)
+      if (!save.write()) toast('클리어 기록을 이 브라우저에 저장하지 못했어요.')
+      if (save.cloud) void save.cloud.flush()
+    }
     if (!prev || state.epoch !== prev.epoch) roomChanged(state)
+    else if (state.mission) {
+      if (composing) composing.receive(state.files[file], remoteEdits[file])
+      const inactive = 1 - file
+      const saved = bookmarks[inactive]
+      if (saved && remoteEdits[inactive]?.length) {
+        let cursor = { file: inactive, start: saved.start, end: saved.end }
+        for (const op of remoteEdits[inactive]) cursor = shiftCursor(cursor, op)
+        bookmarks[inactive] = { ...saved, ...cursor, value: state.files[inactive], undo: [], redo: [] }
+      }
+    }
+    panels.notice(state, prev)
     if (!state.mission) {
-      world.players(state.players, state.slot)
-      if (prev && state.players.some((p, i) => p?.online !== prev.players[i]?.online))
+      if (prev && state.version !== prev.version && prev.epoch === state.epoch) world.players(state.players, state.slot)
+      if (prev && state.players.some((p, i) => p?.online !== prev.players[i]?.online || p?.name !== prev.players[i]?.name))
         panels.updatePeers(state)
       return
     }
@@ -362,9 +412,7 @@ export function cooperative({ one, bench, world, sound, save }) {
       const result = report
       clearPlayback()
       report = null
-      if (result?.ok && state.completed.includes(state.mission)) {
-        if (!save.data.duo.includes(state.mission)) save.data.duo.push(state.mission)
-        save.write()
+      if (result?.ok && cleared === state.mission) {
         world.celebrate()
         sound.fx('win')
         showWin(result, state)
@@ -514,7 +562,8 @@ export function cooperative({ one, bench, world, sound, save }) {
       }
     },
     edit(text, a, b) {
-      if (!client.edit(file, text, a, b)) updateCaret(client.state)
+      const edit = composing ? composing.edit(text, a, b) : { text, start: a, end: b }
+      if (!client.edit(file, edit.text, edit.start, edit.end)) updateCaret(client.state)
       if (!playing) {
         displayed = initialDuo(mission)
         world.show(displayed)
@@ -523,7 +572,7 @@ export function cooperative({ one, bench, world, sound, save }) {
         status(client.state)
       }
     },
-    cursor: (start, end) => client.cursor(file, start, end),
+    cursor: (start, end) => !composing && client.cursor(file, start, end),
     ready() {
       const s = client.state
       if (!s.players[1 - s.slot]?.online) {

@@ -141,6 +141,12 @@ export function hub(canvas, move, portal, placeLabels) {
       }
     }
   }
+  function active(lastRender) {
+    return down.size > 0 || !!target || visitors.some((p, i) => p && (
+      p.stride || p.emoteUntil > lastRender || Math.abs(angleDelta(p.dir, p.turn)) > 0.002 ||
+      (i !== slot && Math.hypot(p.tx - p.x, p.tz - p.z) > 0.01)
+    ))
+  }
   function tick(scene, optics, yaw, pitch, time, dt, now, reduced) {
     view = optics.view
     const me = visitors[slot],
@@ -225,6 +231,7 @@ export function hub(canvas, move, portal, placeLabels) {
   return {
     land,
     players,
+    active,
     tick,
     close() {
       controller.abort()

@@ -1,31 +1,93 @@
 @layer game {
   /* Shared editing and the meeting island */
-  #peerMark {
+  #peerMark, #selfMark {
+    --caret: var(--mint);
     position: absolute;
     pointer-events: none;
-    border-left: 2px solid var(--mint);
-    height: var(--leading);
+    background: var(--caret);
+    width: 2px;
+    height: calc(var(--font) + 3px);
+    margin-top: calc((var(--leading) - var(--font) - 3px) / 2);
+    box-shadow: 0 0 0 1px #0d1a2a99;
     z-index: 2;
+  }
+  #selfMark.pink, #peerMark.pink, #peerLocation.pink {
+    --caret: #ff94bb;
+  }
+  #peerMark.shared {
+    height: calc((var(--font) + 3px) / 2);
+    box-shadow: none;
+  }
+  body[data-mode='duo'] #source {
+    caret-color: transparent;
+  }
+  #selfMark::after {
+    content: '';
+    position: absolute;
+    left: -2px;
+    bottom: -3px;
+    border-radius: 50%;
+    width: 6px;
+    height: 6px;
+    background: var(--caret);
   }
   #peerMark::before {
     content: attr(data-name);
     position: absolute;
-    background: var(--mint);
-    font:
-      700 10px Pretendard,
-      sans-serif;
+    background: var(--caret);
+    font: 750 10px/12px Pretendard, sans-serif;
     color: #082c32;
     white-space: nowrap;
-    left: -2px;
-    top: -10px;
+    left: 0;
+    bottom: 100%;
     border-radius: 5px 5px 5px 0;
-    padding: 2px 4px;
+    padding: 0 4px;
+    max-width: 84px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  #peerMark.pink {
-    border-color: #ff83ad;
+  #peerMark.flip::before {
+    right: 0;
+    left: auto;
+    border-radius: 5px 5px 0;
   }
-  #peerMark.pink::before {
-    background: #ff91b9;
+  #peerMark.below::before {
+    bottom: auto;
+    top: calc(var(--font) + 3px);
+  }
+  #peerLocation {
+    color: var(--caret, var(--mint));
+    font-size: inherit;
+    font-weight: 650;
+    gap: 3px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  #peerLocation span {
+    display: block;
+    white-space: nowrap;
+    max-width: 6em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #peerLocation::before {
+    content: '';
+    flex: none;
+    width: 6px;
+    height: 10px;
+    border-top: 3px solid;
+    border-left: 2px solid;
+    border-radius: 1px;
+  }
+  #peerLocation:hover { text-decoration: underline; }
+  .room #cursor, .room #save { flex: none; }
+  @media (max-width: 375px), (orientation: landscape) and (max-height: 490px) {
+    body.room #deck .editor-status { gap: 7px; }
+    body.room #deck #language { display: none; }
+  }
+  @media (forced-colors: active) {
+    body[data-mode='duo'] #source { caret-color: auto; }
+    #peerMark, #selfMark { background: Highlight; }
   }
   /* Party, lobby and live code */
   .room .field {
@@ -69,6 +131,55 @@
     letter-spacing: 0.035em;
     color: #1b699d;
     background: #e2f1fb;
+  }
+  .openChat {
+    position: relative;
+  }
+  .hubNav #chatTab {
+    padding-inline: 10px;
+  }
+  #chatTab.unread,
+  #duoBar #say.unread,
+  #files #fileChat.unread {
+    background: #fff0c0;
+    color: #804203;
+    border-radius: 11px;
+    box-shadow: inset 0 0 0 1.5px #f3b942;
+  }
+  #chatTab.unread {
+    padding-block: 7px;
+    border-bottom: 0;
+  }
+  .openChat .unreadCount,
+  #files #fileChat .unreadCount {
+    position: absolute;
+    top: -7px;
+    right: -7px;
+    min-width: 21px;
+    padding-inline: 4px;
+    font: 800 12px/17px Pretendard, sans-serif;
+    text-align: center;
+    border-radius: 14px;
+    border: 2px solid white;
+    background: #ce285a;
+    color: white;
+    box-shadow: 0 2px 4px #9b194933;
+    z-index: 1;
+  }
+  #peerNotice {
+    flex: none;
+    background: #fff1ce;
+    color: #804710;
+    font-size: 13px;
+    line-height: 1.5;
+    font-weight: 720;
+    padding: 6px 12px;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  #deck #peerNotice {
+    background: #44384a;
+    color: #ffdb88;
   }
   .meetArt,
   .duoWin {
@@ -313,12 +424,80 @@
     scrollbar-width: thin;
     padding: 14px 18px;
   }
+  .missionShelf {
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    height: 100%;
+  }
+  .myScore, .hubNav span[data-my-score] {
+    color: #106e5f;
+    background: #d8f5eb;
+    padding: 3px 7px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 720;
+  }
+  .myScore {
+    width: fit-content;
+    margin: 12px 0;
+  }
+  .difficultyNav {
+    display: flex;
+    background: #e6eff7;
+    border-radius: 12px;
+    padding: 3px;
+  }
+  .difficultyNav button {
+    flex: 1;
+    font-size: 13px;
+    border-radius: 9px;
+    padding: 7px 0;
+    color: #45617e;
+  }
+  .difficultyNav button:hover { background: #f4faff; }
+  .difficultyNav [aria-pressed='true'] {
+    background: #fff;
+    color: #116da2;
+    box-shadow: 0 1px 3px #27568529;
+  }
   .missionList {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    overflow: auto;
+    scrollbar-width: thin;
+    overscroll-behavior: contain;
     gap: 9px;
+    padding: 2px;
   }
   dialog .missionList {
-    margin-top: 17px;
+    max-height: min(45dvh, 480px);
+  }
+  .duoRoute > span {
+    min-width: 0;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  .missionMark {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    margin-left: auto;
+    font-size: 12px;
+    font-weight: 750;
+    gap: 3px;
+    color: #526f8a;
+  }
+  .duoRoute.cleared .missionMark {
+    background: #d0f5e4;
+    color: #096145;
+    padding: 5px 8px;
+    border-radius: 12px;
+  }
+  .duoRoute.cleared .missionMark svg {
+    color: #0c8059;
+    stroke-width: 3;
   }
   .duoRoute {
     gap: 13px;
@@ -363,18 +542,21 @@
     font-size: 15px;
     color: #55718a;
   }
-  .lobby #toast {
+  .room #toast {
     left: calc((100vw - var(--width) - var(--gap)) / 2);
-    top: var(--bar);
-    bottom: auto;
     width: max-content;
     max-width: min(50vw, 460px);
     overflow-wrap: anywhere;
   }
+  .lobby #toast {
+    top: var(--bar);
+    bottom: auto;
+  }
   @media (max-width: 820px) and (orientation: portrait), (max-width: 685px) {
-    .lobby #toast {
+    .room #toast {
       left: 50%;
       top: 56px;
+      bottom: auto;
       padding: 6px 10px;
       font-size: 12px;
       max-width: 85vw;
@@ -430,6 +612,12 @@
   .visitor.pink {
     background: #c24170ed;
   }
+  .visitor:not(.gate-label) {
+    display: block;
+    max-width: min(168px, 23%);
+  }
+  .visitor.toLeft { transform: translate(calc(-100% - 2px), -105%); }
+  .visitor.toRight { transform: translate(2px, -105%); }
   .visitor.gate-label {
     pointer-events: auto;
     color: #593a16;
@@ -536,6 +724,27 @@
     box-shadow: inset 0 0 0 1.5px #f581ac;
     background: #4c2a49;
     color: #ffadd1;
+  }
+  #files #fileChat {
+    display: none;
+    flex: 0 0 35px;
+    height: 35px;
+    padding: 0;
+    border-radius: 10px;
+  }
+  .wideEditor #files #fileChat,
+  .bigMemory #files #fileChat {
+    display: flex;
+  }
+  @media (max-width: 820px) and (orientation: portrait),
+    (max-width: 685px), (orientation: landscape) and (max-height: 650px) {
+    .withMemory #files #fileChat { display: flex; }
+    #peerNotice { font-size: 12px; padding-block: 3px; }
+    .missionShelf { gap: 7px; }
+    .difficultyNav button { padding: 5px 0; font-size: 12px; }
+    .duoRoute.cleared .missionMark { font-size: 11px; padding: 4px 5px; }
+    #files #fileChat .unreadCount { top: -3px; right: -5px; }
+    #chatTab.unread { padding-block: 4px; }
   }
   #save button {
     color: var(--gold);
@@ -736,6 +945,9 @@
     }
   }
   @media (max-width: 820px) and (orientation: portrait), (max-width: 685px) {
+    body.lobby {
+      --world-h: clamp(220px, min(49dvh, 100dvh - 408px), 552px);
+    }
     .lobby #world,
     .lobby #floating {
       top: 30px;
@@ -746,6 +958,16 @@
     }
   }
   @media (orientation: landscape) and (max-height: 575px) {
+    .lobby .hubTop { padding-block: 6px 4px; }
+    .lobby .hubTop h2 { font-size: 17px; }
+    .lobby .invite { padding: 5px 10px; }
+    .lobby #hubFoot { padding-block: 5px 9px; }
+    .lobby #hubFoot .primary { height: 32px; }
+    .lobby .hubList { padding-block: 6px; }
+    .lobby .partner img { height: 30px; width: 30px; }
+    .lobby .partner small { margin-top: 0; }
+    .lobby #walkHelp { display: none; }
+    .lobby #emotes { flex-wrap: wrap; justify-content: center; }
     .room:not(.lobby) #deck #files {
       height: 41px;
     }
@@ -753,5 +975,9 @@
       width: 29px;
       height: 29px;
     }
+  }
+  @media (max-height: 695px) and (orientation: portrait) {
+    .lobby #walkHelp { display: none; }
+    .lobby #world, .lobby #floating { top: 38px; height: calc(100% - 69px); }
   }
 }

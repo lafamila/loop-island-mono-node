@@ -1,6 +1,7 @@
-import { $, activate, esc, modal, dialog, toast, pad, confirmAction } from './dom.mjs'
+import { $, activate, esc, modal, dialog, toast, confirmAction } from './dom.mjs'
 import { icon } from './icons.mjs'
-import { missions } from '../game/duo.mjs'
+import { missionList, markMissions, bindMissions, nextMission } from './mission-list.mjs'
+import { chatReceipt, partnerNotice } from './room-events.mjs'
 
 export const names = ['모리', '나리']
 const faces = ['mori', 'nari']
@@ -8,31 +9,9 @@ const emotes = ['안녕!', '고마워', '뛰어!', '여기야', '성공!', '준�
 const profile = (n) => '<img src="/art/' + faces[n] + '.png" alt="">'
 const attr = (n) => (n ? 'pink' : 'green')
 
-function missionList(state) {
-  return (
-    '<div class="missionList">' +
-    missions
-      .map(
-        (m) =>
-          '<button class="duoRoute ' +
-          (state.mission === m.id ? 'selected' : '') +
-          '" data-pick="' +
-          m.id +
-          '"><img src="/art/zone' +
-          m.chapter +
-          '.png" alt=""><span><small>' +
-          pad(m.id) +
-          ' · ' +
-          esc(m.concept) +
-          '</small>' +
-          esc(m.title) +
-          '</span>' +
-          (state.completed.includes(m.id) ? icon('check', 20) : icon('chev', 17)) +
-          '</button>',
-      )
-      .join('') +
-    '</div>'
-  )
+function chatButton(id) {
+  return '<button id="' + id + '" class="openChat" aria-label="대화">' + icon('chat', 17) +
+    (id === 'fileChat' ? '' : '대화') + '<b class="unreadCount" aria-hidden="true" hidden></b></button>'
 }
 function chatForm() {
   return (
@@ -64,7 +43,7 @@ function playerCard(player, i, state) {
     esc(player?.name ?? '기다리는 중') +
     '</b><small>' +
     names[i] +
-    (state.slot === i ? ' · 나' : '') +
+    (state.slot === i ? ' · 나' : player && !player.online ? ' · 연결 끊김' : '') +
     '</small></span>' +
     '<i class="light ' +
     (player?.online ? 'online' : '') +
@@ -75,6 +54,64 @@ function playerCard(player, i, state) {
 }
 
 export function roomPanels(client, world, save, sound) {
+  const receiptKey = 'loop-island.chat-read.v1'
+  const title = document.title
+  const presence = document.createElement('div')
+  presence.id = 'peerNotice'
+  presence.setAttribute('role', 'status')
+  presence.hidden = true
+  let receipt, departure = ''
+  try { receipt = JSON.parse(sessionStorage.getItem(receiptKey)) } catch {}
+  function reading() {
+    if (document.hidden || !client.state) return false
+    return dialog.open ? dialog.classList.contains('chatDialog') : $('hubChat')?.hidden === false
+  }
+  function updateInbox(state, announce = false) {
+    const old = receipt
+    receipt = chatReceipt(state, old, reading())
+    if (old?.seen !== receipt.seen || old?.code !== state.code || old?.slot !== state.slot) {
+      // Only a watermark is stored. Message text stays in the room.
+      const { code, slot, seen } = receipt
+      try { sessionStorage.setItem(receiptKey, JSON.stringify({ code, slot, seen })) } catch {}
+    }
+    const { count, newest } = receipt
+    const arrived = announce && newest > (old?.newest ?? 0)
+    document.title = count ? '(' + count + ') ' + title : title
+    for (const button of document.querySelectorAll('.openChat')) {
+      const badge = /** @type {HTMLElement} */ (button.querySelector('.unreadCount'))
+      button.classList.toggle('unread', count > 0)
+      badge.hidden = !count
+      badge.textContent = count > 9 ? '9+' : String(count)
+      button.setAttribute('aria-label', count ? '대화, 읽지 않은 메시지 ' + count + '개' : '대화')
+      if (arrived && !save.data.settings.reduced && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        button.animate(
+          [{ transform: 'scale(1)' }, { transform: 'scale(1.09) translateY(-2px)' }, { transform: 'scale(1)' }],
+          { duration: 460, iterations: 2, easing: 'ease-in-out' },
+        )
+      }
+    }
+    if (arrived) {
+      const msg = state.chat.find(m => m.id === newest)
+      sound.fx('pulse')
+      toast(msg.name + '  ·  ' + msg.text)
+    }
+  }
+  function readChat() {
+    if (reading()) updateInbox(client.state)
+  }
+  document.addEventListener('visibilitychange', readChat)
+  dialog.addEventListener('close', readChat)
+  function reset() {
+    receipt = null
+    departure = ''
+    presence.remove()
+    document.title = title
+    try { sessionStorage.removeItem(receiptKey) } catch {}
+  }
+  function refreshMarks() {
+    if (client.state) markMissions(client.state, save.data.duo)
+  }
+  save.listen(refreshMarks)
   const safe = (promise) => promise.catch((error) => toast(error.message))
   const select = (id) => {
     dialog.close()
@@ -231,13 +268,14 @@ export function roomPanels(client, world, save, sound) {
     modal(
       '협동 미션',
       '<p class="description">미션을 선택하면 친구도 함께 이동해요. 지금까지 쓴 코드는 방이 열려 있는 동안 남아 있어요.</p>' +
-        missionList(state) +
+        '<div class="myScore" data-my-score></div>' + missionList(state) +
         '<div class="dialog-actions"><button class="plain" id="backHome">' +
         icon('home', 17) +
         '만남의 섬으로</button></div>',
       'missions',
     )
-    activate($('dialogBody'), '[data-pick]', ({ pick }) => select(pick))
+    bindMissions($('dialogBody'), select)
+    refreshMarks()
     $('backHome').onclick = () => select(0)
   }
   function chat() {
@@ -245,13 +283,15 @@ export function roomPanels(client, world, save, sound) {
     modal('친구와 대화', chatForm(), 'chatDialog')
     chatEvents()
     $('chatInput').focus()
+    readChat()
   }
   function updatePeers(state) {
     if ($('partners')) $('partners').innerHTML = state.players.map((p, i) => playerCard(p, i, state)).join('')
     for (const [i, p] of state.players.entries()) {
       const name = $('visitor' + i)
       if (name) {
-        name.textContent = p?.name + (state.slot === i ? ' · 나' : '')
+        name.textContent = p ? p.name + (state.slot === i ? ' · 나' : '') : ''
+        name.title = name.textContent
         name.hidden = !p?.online
       }
     }
@@ -264,11 +304,8 @@ export function roomPanels(client, world, save, sound) {
       icon('link', 18) +
       esc(state.code) +
       '</button></div>' +
-      '<div id="partners"></div><div class="hubNav"><button id="missionsTab" class="active">공동 미션 <span>' +
-      state.completed.length +
-      '/8</span></button><button id="chatTab">' +
-      icon('chat', 17) +
-      '대화</button></div>' +
+      '<div id="partners"></div><div class="hubNav"><button id="missionsTab" class="active">공동 미션 <span data-my-score></span></button>' +
+      chatButton('chatTab') + '</div>' +
       '<div class="hubList">' +
       missionList(state) +
       '</div><div id="hubChat" hidden>' +
@@ -297,11 +334,20 @@ export function roomPanels(client, world, save, sound) {
       (x, z, dir) => client.move(x, z, dir),
       pick,
       (p, gate) => {
-        for (const [i, v] of p.entries()) label($('visitor' + i), v)
+        const [a, b] = p
+        const near = a && b && Math.abs(a[0] - b[0]) < 0.48 && Math.abs(a[1] - b[1]) < 0.22
+        for (const [i, point] of p.entries()) {
+          const tag = $('visitor' + i)
+          if (!tag || !point) continue
+          label(tag, point)
+          tag.classList.toggle('toLeft', near && (a[0] <= b[0]) === (i === 0))
+          tag.classList.toggle('toRight', near && (a[0] <= b[0]) !== (i === 0))
+        }
         label($('portal'), gate)
       },
     )
     updatePeers(state)
+    $('partners').after(presence)
     world.players(state.players, state.slot)
     $('portal').onclick = pick
     $('invite').onclick = share
@@ -314,12 +360,14 @@ export function roomPanels(client, world, save, sound) {
       if (active) {
         updateMessages(client.state)
         $('chatInput').focus()
+        readChat()
       }
     }
     $('chatTab').onclick = () => showChat(true)
     $('missionsTab').onclick = () => showChat(false)
-    $('chooseDuo').onclick = () => select(missions.find((m) => !state.completed.includes(m.id))?.id ?? 1)
-    activate($('hub'), '[data-pick]', ({ pick }) => select(+pick))
+    $('chooseDuo').onclick = () => select(nextMission($('hub'), save.data.duo))
+    bindMissions($('hub'), select)
+    refreshMarks()
     chatEvents()
   }
   function hud() {
@@ -327,36 +375,39 @@ export function roomPanels(client, world, save, sound) {
     $('roomHUD').innerHTML =
       '<div id="duoBar" class="glass"><button id="home" aria-label="만남의 섬">' +
       icon('home', 17) +
-      '<span>만남의 섬</span></button><button id="say">' +
-      icon('chat', 17) +
-      '대화</button><button id="roomShare">' +
+      '<span>만남의 섬</span></button>' + chatButton('say') + '<button id="roomShare">' +
       icon('link', 17) +
       esc(client.state.code) +
       '</button></div>'
     $('home').onclick = () => select(0)
     $('say').onclick = chat
+    $('files').insertAdjacentHTML('beforeend', chatButton('fileChat'))
+    $('fileChat').onclick = chat
+    $('files').after(presence)
     $('roomShare').onclick = share
   }
   function notice(state, prev) {
-    if (!prev || !state) return
     const other = 1 - state.slot
     const peer = state.players[other],
-      old = prev.players[other]
-    if (peer?.online && !old?.online) {
-      sound.fx('switch')
-      toast(peer.name + ' 님이 왔어요!')
-    } else if (old?.online && !peer?.online) toast(old.name + ' 님이 잠시 자리를 비웠어요.')
-    if (state.connected !== prev.connected)
-      toast(state.connected ? '다시 연결했어요.' : '친구와 다시 연결하는 중이에요.')
-    if (peer?.emoteId && peer.emoteId !== old?.emoteId) toast(peer.name + '  ·  ' + emotes[peer.emote])
-    const latest = state.chat.at(-1)
-    if (latest && prev.chat.at(-1)?.id !== latest.id) {
+      old = prev?.players[other]
+    const change = partnerNotice(state, prev)
+    if (peer) departure = ''
+    else if (old) departure = change
+    if (change && state.connected) {
+      sound.fx(peer?.online ? 'switch' : 'fail')
+      toast(change)
+    }
+    const text = !state.connected ? '내 연결을 복구하고 있어요…'
+      : peer && !peer.online ? peer.name + ' 님 연결 끊김 · 재접속 대기 중'
+        : departure
+    if (presence.textContent !== text) presence.textContent = text
+    presence.hidden = !text
+    if (prev && state.connected && !prev.connected) toast('다시 연결했어요.')
+    if (prev && peer?.emoteId && peer.emoteId !== old?.emoteId) toast(peer.name + '  ·  ' + emotes[peer.emote])
+    const incoming = prev && state.chat.at(-1)?.id !== prev.chat.at(-1)?.id
+    if (incoming || !prev || state.epoch !== prev.epoch) {
       updateMessages(state)
-      if (
-        latest.slot === other &&
-        (!$('messages') || $('hubChat')?.hidden || (!dialog.open && state.mission))
-      )
-        toast(latest.name + '  ·  ' + latest.text)
+      updateInbox(state, incoming)
     }
   }
   function conflict() {
@@ -391,5 +442,5 @@ export function roomPanels(client, world, save, sound) {
       )
     }
   }
-  return { entry, share, pick, select, lobby, hud, updatePeers, notice, conflict, leave }
+  return { entry, share, pick, select, lobby, hud, updatePeers, notice, conflict, leave, reset }
 }

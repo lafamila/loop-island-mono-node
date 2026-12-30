@@ -158,7 +158,8 @@
           <div id="lineNumbers" aria-hidden="true"></div>
           <div id="codeView">
             <pre id="paint" aria-hidden="true"></pre>
-            <div id="peerMark" hidden></div>
+            <div id="selfMark" aria-hidden="true" hidden></div>
+            <div id="peerMark" aria-hidden="true" hidden></div>
           </div>
           <textarea
             id="source"
@@ -179,6 +180,7 @@
         <div class="editor-status">
           <span id="language"><i data-icon="sprout" data-size="16"></i>Seed</span>
           <span id="cursor">1행 1열</span>
+          <button type="button" id="peerLocation" hidden></button>
           <span id="save"></span>
         </div>
         <div id="feedback" hidden role="status"></div>

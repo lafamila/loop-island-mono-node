@@ -176,13 +176,14 @@ export async function createWorld(canvas) {
     pitch += (toPitch - pitch) * k
     zoom += (toZoom - zoom) * k
     const busy = (moving && !paused) || changed
-    const obscured = document.querySelector('dialog[open]') && !visitors
-    if (
-      !dirty &&
-      !busy &&
-      (((reduced || paused) && !visitors) || obscured || now - lastRender < (gl ? (low ? 91 : 32) : 124))
-    )
-      return
+    if (!dirty && !busy) {
+      // A quiet reduced-motion room is static. Input, emotes and a moving
+      // partner wake it without waiting for the next network poll.
+      const active = visitors?.active(lastRender)
+      if (!active && (reduced || paused || document.querySelector('dialog[open]'))) return
+      const interval = !gl ? 124 : !low ? 32 : visitors && !active ? 195 : 91
+      if (now - lastRender < interval) return
+    }
     if (!dirty && low && busy && now - lastRender < 45) return
     if (!dirty && busy && !gl && now - lastRender < 69) return
     const dt = Math.min(0.142, (now - lastRender) / 1000)

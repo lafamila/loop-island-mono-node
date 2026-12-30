@@ -34,7 +34,8 @@ export function createEditor(changed, selection) {
   const numbers = $('lineNumbers'),
     paint = $('paint'),
     glow = $('lineGlow'),
-    peer = $('peerMark')
+    peer = $('peerMark'),
+    self = $('selfMark')
   const back = [],
     forward = []
   let model = '',
@@ -64,25 +65,44 @@ export function createEditor(changed, selection) {
   function width(text) {
     const computed = getComputedStyle(input)
     measure.font = computed.fontWeight + ' ' + computed.fontSize + ' ' + computed.fontFamily
-    return measure.measureText(text.replace(/\t/g, '  ')).width
+    if (!text.includes('\t')) return measure.measureText(text).width
+    const tab = measure.measureText('  ').width
+    return text.split('\t').reduce((n, part, i) =>
+      (i ? (Math.floor(n / tab) + 1) * tab : 0) + measure.measureText(part).width, 0)
   }
-  function peerPosition() {
-    if (!remoteCursor) {
-      peer.hidden = true
-      return
-    }
-    const at = remoteCursor.end,
-      { line } = where(at)
+  function caretPosition(at) {
     const prefix = model.slice(0, at)
-    peer.style.left = width(prefix.slice(prefix.lastIndexOf('\n') + 1)) - input.scrollLeft + 'px'
-    peer.style.top = topPad() + lineHeight() * (line - 1) - input.scrollTop + 'px'
-    peer.hidden = false
+    return {
+      x: width(prefix.slice(prefix.lastIndexOf('\n') + 1)) - input.scrollLeft,
+      y: topPad() + lineHeight() * (where(at).line - 1) - input.scrollTop,
+    }
+  }
+  function place(el, x, y) {
+    el.style.left = (x > 0 ? x - 1 : x) + 'px'
+    el.style.top = y + 'px'
+  }
+  function showCarets() {
+    const editing = document.body.dataset.mode === 'duo' && !input.readOnly
+    self.hidden = !editing
+    peer.hidden = !editing || !remoteCursor
+    if (!editing) return
+    const at = input.selectionDirection === 'backward' ? savedStart : savedEnd
+    const own = caretPosition(at)
+    place(self, own.x, own.y)
+    if (!remoteCursor) return
+    const { x, y } = caretPosition(remoteCursor.end)
+    // Two halves of the same insertion point keep the following glyph readable.
+    peer.classList.toggle('shared', at === remoteCursor.end)
+    peer.hidden = x < -1 || x > input.clientWidth || y + lineHeight() < 0 || y >= input.clientHeight
+    place(peer, x, y)
+    peer.classList.toggle('flip', x > input.clientWidth - 100)
+    peer.classList.toggle('below', y < 7)
   }
   function sync() {
     paint.style.transform = 'translate(' + -input.scrollLeft + 'px,' + -input.scrollTop + 'px)'
     numbers.style.transform = 'translateY(' + -input.scrollTop + 'px)'
     glow.style.top = topPad() + lineHeight() * (focusLine - 1) - input.scrollTop + 'px'
-    peerPosition()
+    showCarets()
   }
   function scrollToLine(line) {
     const h = lineHeight(),
@@ -178,8 +198,18 @@ export function createEditor(changed, selection) {
     scrollToLine(where().line)
   }
   input.addEventListener('scroll', sync)
+  // Some touch browsers reset an unfocused textarea to offset 0 in the
+  // selectionchange following a file-tab click. Keep the rebased bookmark.
+  function keepSelection() {
+    if (document.activeElement !== input && document.body.dataset.mode === 'duo' &&
+      (input.selectionStart !== savedStart || input.selectionEnd !== savedEnd)) {
+      input.setSelectionRange(savedStart, savedEnd)
+    }
+  }
+  input.addEventListener('selectionchange', keepSelection)
   document.addEventListener('selectionchange', () => {
     if (document.activeElement === input) cursorChanged()
+    else keepSelection()
   })
   input.addEventListener('focus', cursorChanged)
   input.addEventListener('blur', () => refreshLines())
@@ -272,7 +302,11 @@ export function createEditor(changed, selection) {
         input.scrollLeft = prior.left
         input.scrollTop = prior.top
       } else {
-        update(value, value.length)
+        // Long co-op starters open on the first page. Keep both published
+        // cursors on that page instead of pointing past the bottom edge.
+        const firstPage = Math.max(1, Math.floor((input.clientHeight - 2 * topPad()) / lineHeight()))
+        const longFile = document.body.dataset.mode === 'duo' && value.split('\n').length > firstPage
+        update(value, longFile ? 0 : value.length)
         input.scrollLeft = input.scrollTop = 0
       }
       sync()
@@ -288,8 +322,15 @@ export function createEditor(changed, selection) {
     peer(cursor, name, pink) {
       remoteCursor = cursor
       peer.dataset.name = name || ''
-      peer.className = pink ? 'pink' : ''
-      peerPosition()
+      peer.classList.toggle('pink', pink)
+      self.classList.toggle('pink', !pink)
+      showCarets()
+    },
+    reveal(at) {
+      scrollToLine(where(at).line)
+      const { x } = caretPosition(at)
+      if (x < 0 || x > input.clientWidth - 12) input.scrollLeft += x - input.clientWidth * 0.45
+      sync()
     },
     insert(text, inline = false) {
       if (input.readOnly) return
@@ -330,8 +371,10 @@ export function createEditor(changed, selection) {
       if (row) scrollToLine(row)
     },
     lock(value) {
+      if (input.readOnly === value) return
       input.readOnly = value
       controls()
+      showCarets()
     },
     font(size) {
       $('codebox').style.setProperty('--font', size + 'px')
