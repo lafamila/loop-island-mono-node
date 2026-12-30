@@ -11,17 +11,21 @@ function board(rows, starts, config = {}) {
 const lanes = board(['.*G', '.*H'], [[0, 0, 1], [0, 1, 1]])
 const walk = 'step() step()'
 
-test('Two missions per island with all controls in the guide and valid, distinct boards', () => {
-  assert.equal(missions.length, 8)
+test('Each island keeps its two introductory missions and adds three distinct puzzles', () => {
+  assert.equal(missions.length, 20)
+  assert.equal(new Set(missions.map(m => m.title)).size, missions.length)
   assert.equal(new Set(missions.map(m => m.cases[0].rows.join('\n'))).size, missions.length)
+  for (const chapter of [1, 2, 3, 4]) assert.equal(missions.filter(m => m.chapter === chapter).length, 5)
   const known = new Set([...commandHelp, ...duoCommandHelp].map(item => item.name))
   for (const [index, mission] of missions.entries()) {
     assert.equal(mission.id, index + 1)
-    assert.equal(mission.chapter, Math.floor(index / 2) + 1)
+    if (mission.id <= 8) assert.equal(mission.chapter, Math.floor(index / 2) + 1)
     assert.equal(mission.hints.length, 3)
     assert.equal(mission.cases.length, 1)
     assert.equal(mission.starter.length, 2)
     assert.equal(mission.solution.length, 2)
+    for (const item of [mission.title, mission.goal, mission.concept, mission.lesson, mission.explanation, ...mission.hints])
+      assert.match(item, /[가-힣]/)
     for (const command of mission.commands) assert.ok(known.has(command), command)
     const { rows, starts } = mission.cases[0]
     assert.match(rows.join(''), /^[.* BSGH]+$/)
@@ -35,6 +39,7 @@ test('Two missions per island with all controls in the guide and valid, distinct
       assert.ok([0, 1, 2, 3].includes(bot.dir))
     }
     assert.notDeepEqual(starts[0], starts[1])
+    assert.ok(starts[0].x !== starts[1].x || starts[0].z !== starts[1].z)
   }
 })
 
@@ -243,4 +248,110 @@ test('each traveler can review their own output at the correct beat',()=>{
   const result=simulateDuo(missions[0],['print(1) step() print(2) step()', 'step() print("na") step()'])
   assert.deepEqual(result.output,[['1','2'],['na']])
   assert.deepEqual(result.frames.slice(1).map(f=>f.bots.map(b=>b.printed)),[[1,0],[2,1]])
+})
+
+function replay(id) {
+  const mission = missions[id - 1]
+  return simulateDuo(mission, mission.solution, { memory: true })
+}
+
+test('Both advanced files need work, and each pilot collects stars while solving', () => {
+  for (const mission of missions.slice(8)) {
+    const result = replay(mission.id)
+    assert.ok(result.ok && !result.traceLimited, mission.title)
+    assert.ok(result.actions >= 13 && result.actions < actionLimit)
+    for (const [player, events] of result.timelines.entries()) {
+      const halfSolved = [...mission.solution]
+      halfSolved[player] = mission.starter[player]
+      const attempt = simulateDuo(mission, halfSolved, { memory: true })
+      assert.equal(attempt.ok, false, mission.title)
+      assert.notEqual(attempt.error?.phase, 'compile')
+      assert.ok(!attempt.traceLimited && attempt.actions < actionLimit, mission.title)
+
+      const beats = events.filter(event => event.action)
+      assert.ok(beats.length && events.some(event => event.condition !== undefined || event.changes.length))
+      assert.ok(beats.some(event => {
+        const bot = result.frames[event.actionIndex].bots[player]
+        return result.frames[event.actionIndex - 1].stars.some(star => star.x === bot.x && star.z === bot.z)
+      }), mission.title)
+      for (const [index, event] of beats.entries()) {
+        assert.equal(event.actionIndex, index + 1)
+        assert.equal(event.action, result.frames[index + 1].bots[player].action)
+        assert.ok(mission.commands.includes(event.action))
+      }
+    }
+  }
+})
+
+test('Splitting the delays avoids a second crossing collision, and jumping before signaling clears the air', () => {
+  const knot = missions[8]
+  const doubleWait = 'wait() wait() repeat (5) { step() } left() step() step() left() repeat (5) { step() }'
+  const late = simulateDuo(knot, [knot.solution[0], doubleWait])
+  assert.equal(late.actions, 11)
+  assert.match(late.message, /부딪/)
+  const aerial = missions[9]
+  const together = simulateDuo(aerial, [aerial.solution[0], aerial.starter[1]])
+  assert.match(together.message, /공중/)
+  const jumps = replay(10).frames.filter(f => f.bots.some(bot => bot.action === 'jump'))
+  assert.deepEqual(jumps.map(f => f.beat), [6, 8])
+})
+
+test('Actual memory shows silence as a false note, reversed turns and two distances read from the stars', () => {
+  function values(id, player, name) {
+    return replay(id).timelines[player].flatMap(e => e.changes)
+      .filter(change => change.name === name && change.value !== null).map(change => change.value)
+  }
+  assert.deepEqual(values(11, 1, 'notes'), [
+    '[]', '[true]', '[true, false]', '[true, false, true]', '[true, false, true, false]',
+  ])
+  assert.deepEqual(values(12, 0, 'back'), ['[]', '[true]', '[true, false]', '[true]', '[]'])
+  assert.deepEqual(values(17, 1, 'legs'), ['[]', '[4]', '[4, 2]'])
+  const beats = replay(17).frames.filter(frame => frame.signals[0]).map(frame => frame.beat)
+  assert.deepEqual(beats, [1, 3, 7])
+})
+
+test('The two-stage bridge closes between trips and the five-switch relay alternates ownership', () => {
+  const { frames } = replay(13)
+  assert.deepEqual(frames.filter((f, i) => i && f.bridge !== frames[i - 1].bridge).map(f => f.beat), [1, 6, 10, 16])
+  const { rows } = missions[17].cases[0]
+  const visits = replay(18).frames.flatMap(frame => frame.bots.flatMap((bot, i) =>
+    bot.action === 'step' && rows[bot.z][bot.x] === 'S' ? [i] : [],
+  ))
+  assert.deepEqual(visits, [0, 1, 0, 1, 0])
+})
+
+test('A shared star count, switch state or acknowledgment absorbs a delayed sender', () => {
+  for (const [id, player] of [[10, 0], [12, 0], [13, 0], [14, 0], [15, 0], [16, 0], [18, 0], [19, 1], [20, 1]]) {
+    const mission = missions[id - 1]
+    const pair = [...mission.solution]
+    pair[player] = `repeat (3) { wait() }\n${pair[player]}`
+    const later = simulateDuo(mission, pair)
+    assert.ok(later.ok, mission.title)
+    assert.equal(later.actions, mission.par + 3)
+  }
+})
+
+test('The challenge solutions actually recurse, dispatch both overloads and override inherited behavior', () => {
+  for (const events of replay(15).timelines) {
+    const visits = events.filter(e => e.scope === 'petal')
+    assert.equal(Math.max(...visits.map(e => e.depth)), 3)
+  }
+  for (const events of replay(16).timelines) {
+    const args = events.filter(e => e.scope === 'go').flatMap(e => e.changes)
+    assert.ok(args.some(c => c.name === 'n' && c.type === 'Number'))
+    assert.ok(args.some(c => c.name === 's' && c.type === 'String'))
+  }
+  const tops = replay(19).timelines.map(t => [...new Set(t.map(e => e.scope).filter(s => s.endsWith('.atTop')))])
+  assert.deepEqual(tops, [['Watch.atTop', 'Bell.atTop'], ['Tower.atTop', 'Relay.atTop']])
+})
+
+test('Finale crosses the same bridge four times, visits opposite colors and enters both goals together', () => {
+  const { rows } = missions[19].cases[0]
+  const { frames } = replay(20)
+  const square = bot => rows[bot.z][bot.x]
+  const crossings = frames.flatMap(f => f.bots.flatMap((bot, i) => square(bot) === 'B' ? [i] : []))
+  assert.deepEqual(crossings, [1, 0, 0, 1])
+  assert.ok(frames.some(f => f.bots.map(square).join('') === 'HG'))
+  assert.deepEqual(frames.at(-1).bots.map(square), ['G', 'H'])
+  assert.ok(frames.at(-1).bots.every(bot => bot.action === 'step'))
 })

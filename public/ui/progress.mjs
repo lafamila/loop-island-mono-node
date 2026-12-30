@@ -1,3 +1,10 @@
+import { missions } from '../game/duo-missions.mjs'
+
+export function clearedMissions(...lists) {
+  const valid = lists.filter(Array.isArray).flat().filter(id => Number.isInteger(id) && id >= 1 && id <= missions.length)
+  return [...new Set(valid)]
+}
+
 // Never put account drafts in the guest storage area. A full snapshot has a
 // server revision and an owner, so switching accounts cannot redirect a save.
 export function progress(data) {
@@ -21,7 +28,7 @@ export function mergeProgress(base, mine, other) {
       merged[key][id] = key === 'best' ? Math.min(n, old) : Math.max(n, old)
     }
   }
-  merged.duo = [...new Set([...mine.duo, ...other.duo])]
+  merged.duo = clearedMissions(mine.duo, other.duo)
   for (const [id, value] of Object.entries(mine.drafts)) {
     if (value === base.drafts[id]) continue
     const remote = other.drafts[id]

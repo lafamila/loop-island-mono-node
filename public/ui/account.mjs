@@ -1,6 +1,7 @@
 import { $, esc, toast, modal, dialog, confirmAction } from './dom.mjs'
 import { icon } from './icons.mjs'
 import { progress } from './progress.mjs'
+import { missions } from '../game/duo-missions.mjs'
 
 function backup(data) {
   const blob = new Blob([JSON.stringify(progress(data), null, 2)], { type: 'application/json' })
@@ -88,8 +89,8 @@ export function accountControl(save, one, inRoom, disconnect) {
         Object.keys(data.best).length +
         '/24 · 협동 미션 ' +
         data.duo.length +
-        '/8</p>' +
-        '<p class="caption">싱글 플레이의 진행도와 풀이를 이 계정에 저장해요. 손님 기록은 별도로 남아요. 협동 파일과 대화는 방이 열려 있는 동안만 공유해요.</p>' +
+        '/' + missions.length + '</p>' +
+        '<p class="caption">싱글 플레이의 진행도와 풀이, 내가 클리어한 협동 미션을 이 계정에 저장해요. 손님 기록은 별도로 남아요. 협동 파일과 대화는 방이 열려 있는 동안만 공유해요.</p>' +
         details +
         '<div class="dialog-actions"><button id="backup" class="plain">' +
         icon('save', 16) +

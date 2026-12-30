@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
+import { missions } from '../public/game/duo-missions.mjs'
 
 const object = value => !!value && typeof value === 'object' && !Array.isArray(value)
 const integer = (value, min, max) => Number.isInteger(value) && value >= min && value <= max
@@ -8,8 +9,8 @@ const integer = (value, min, max) => Number.isInteger(value) && value >= min && 
 export function validProgress(value) {
   if (!object(value) || Object.keys(value).length !== 7 || !integer(value.current, 1, 24)) return false
   if (!['', 'sailor', 'forest', 'crown'].includes(value.hat)) return false
-  if (!Array.isArray(value.duo) || value.duo.length > 8 || new Set(value.duo).size !== value.duo.length ||
-    !value.duo.every(id => integer(id, 1, 8))) return false
+  if (!Array.isArray(value.duo) || value.duo.length > missions.length || new Set(value.duo).size !== value.duo.length ||
+    !value.duo.every(id => integer(id, 1, missions.length))) return false
   for (const key of ['drafts', 'best', 'badges', 'hints']) {
     if (!object(value[key])) return false
     for (const [id, item] of Object.entries(value[key])) {

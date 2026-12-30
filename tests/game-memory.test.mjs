@@ -115,7 +115,7 @@ test('Failed solo actions leave the variable changes, prints and already accepte
   checkActions(recorded)
 })
 
-test('Every cooperative action advances the correct player event, preserving all eight mission results', () => {
+test('Every cooperative action advances the correct player event, preserving all mission results', () => {
   for (const mission of missions) {
     for (const files of [mission.starter, mission.solution]) {
       const replay = simulateDuo(mission, files, memory)

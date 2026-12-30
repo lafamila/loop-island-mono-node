@@ -96,7 +96,7 @@ test('all solo and duo scenes are finite and every playable cell fits common scr
       }
       checked++
     }
-  assert.equal(checked, 46)
+  assert.equal(checked, 38 + missions.length)
 })
 
 test('meeting island touch targets map back through rotated cameras and clamp to the garden', () => {

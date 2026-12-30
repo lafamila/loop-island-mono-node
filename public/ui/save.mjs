@@ -1,4 +1,4 @@
-import { makeCloud, emptyProgress } from './progress.mjs'
+import { clearedMissions, makeCloud, emptyProgress } from './progress.mjs'
 const key = 'loopisland.v1'
 export async function openSave() {
   let remote
@@ -35,7 +35,7 @@ export async function openSave() {
     if (Number.isInteger(raw.current) && raw.current > 0 && raw.current <= 24) data.current = raw.current
     if (typeof raw.name === 'string') data.name = raw.name.slice(0, 12)
     if (['sailor', 'forest', 'crown'].includes(raw.hat)) data.hat = raw.hat
-    if (Array.isArray(raw.duo)) data.duo = raw.duo.filter((v) => Number.isInteger(v) && v > 0 && v <= 8)
+    data.duo = clearedMissions(raw.duo)
     for (const k of ['drafts', 'best', 'badges', 'hints']) {
       if (!raw[k] || typeof raw[k] !== 'object') continue
       for (let i = 1; i <= 24; i++) {
@@ -54,13 +54,28 @@ export async function openSave() {
     if ([14, 16, 18, 20].includes(raw.settings?.font)) data.settings.font = raw.settings.font
     if ([0.5, 1, 2, 4].includes(raw.settings?.speed)) data.settings.speed = raw.settings.speed
   }
-  let listener = () => {}
+  const listeners = new Set()
+  const notify = () => {
+    for (const fn of listeners) fn()
+  }
   const guest = { ...data }
   if (remote.account) {
     Object.assign(data, remote.progress ?? emptyProgress())
     data.name = remote.account.name.slice(0, 12)
   }
-  const cloud = remote.account ? makeCloud(remote, data, fetch.bind(window), () => listener()) : null
+  const cloud = remote.account ? makeCloud(remote, data, fetch.bind(window), notify) : null
+  // Two tabs can explore different rooms. Only the guest snapshot is shared locally.
+  const local = cloud ? guest : data
+  window.addEventListener('storage', event => {
+    if (event.key !== key || !event.newValue) return
+    let latest
+    try { latest = JSON.parse(event.newValue) } catch { return }
+    const union = clearedMissions(local.duo, latest?.duo)
+    if (union.length !== local.duo.length) {
+      local.duo = union
+      if (!cloud) notify()
+    }
+  })
   if (cloud) {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) cloud.flush(true)
@@ -71,7 +86,7 @@ export async function openSave() {
   function write() {
     if (cloud) cloud.write()
     try {
-      localStorage.setItem(key, JSON.stringify(cloud ? guest : data))
+      localStorage.setItem(key, JSON.stringify(local))
       return true
     } catch {
       return !!cloud
@@ -83,7 +98,7 @@ export async function openSave() {
     cloud,
     write,
     listen(fn) {
-      listener = fn
+      listeners.add(fn)
     },
   }
 }

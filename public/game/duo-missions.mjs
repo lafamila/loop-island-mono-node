@@ -1,3 +1,5 @@
+import { advancedRoutes } from './duo-advanced.mjs'
+
 // 두 파일의 순서는 모리, 나리 순이다. 각 지도에는 함께 실행할 예제 한 쌍이 있다.
 const routes = [
   {
@@ -175,7 +177,7 @@ const routes = [
   },
 ]
 
-export const missions = routes.map(({ rows, starts, ...mission }, index) => ({
+export const missions = [...routes, ...advancedRoutes].map(({ rows, starts, ...mission }, index) => ({
   id: index + 1,
   chapter: 1 + Math.floor(index / 2),
   switchMode: 'latch',

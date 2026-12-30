@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { emptyProgress, mergeProgress, makeCloud, progress } from '../public/ui/progress.mjs'
+import { clearedMissions, emptyProgress, mergeProgress, makeCloud, progress } from '../public/ui/progress.mjs'
+import { missions } from '../public/game/duo-missions.mjs'
 import { compile, run } from '../public/seed/index.mjs'
 import { lessons } from '../public/ui/lessons.mjs'
 
@@ -51,6 +52,29 @@ function reply(status, body) {
 function account() {
   return { account: { id: 'account-A' }, progress: emptyProgress(), revision: 0 }
 }
+
+test('old guest saves keep unique clears, including the newest mission and records from a second tab', () => {
+  const last = missions.at(-1).id
+  assert.deepEqual(clearedMissions([3, 1, 3, '2', 0, -1, last + 1], [last, 1]), [3, 1, last])
+  for (const bad of [null, '1', {}, undefined]) assert.deepEqual(clearedMissions(bad), [])
+})
+
+test('different pairs solving missions for the same signed-in player merge both sets of clears', async () => {
+  const player = emptyProgress()
+  const last = missions.at(-1).id
+  const writes = []
+  const cloud = makeCloud(account(), player, async (_, init) => {
+    writes.push(JSON.parse(init.body))
+    if (writes.length === 1) return reply(409, { revision: 1, progress: { ...emptyProgress(), duo: [1] } })
+    return reply(200, { revision: 2 })
+  }, () => {})
+  player.duo.push(last)
+  cloud.write()
+  assert.equal(await cloud.flush(), true)
+  assert.deepEqual(new Set(writes[1].progress.duo), new Set([1, last]))
+  assert.equal(writes[1].accountId, 'account-A')
+  assert.deepEqual(player.duo, writes[1].progress.duo)
+})
 
 test('account saving serializes changes received while the first write is in flight', async () => {
   const data = emptyProgress()
