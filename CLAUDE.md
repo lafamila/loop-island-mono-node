@@ -49,8 +49,16 @@ GitHub의 `lafamila/loop-island-mono-node` main과 연결한다. [NAS 배포 안
 
 배포 변경 시 `bash -n scripts/deploy-loop-island-prod.sh`, `./scripts/deploy-loop-island-prod.sh --dry-run`, `node --test tests/deploy*.test.mjs`로 검사한다. 실제 배포와 운영 서비스 신청은 별도다.
 
+## 협동 월드
+
+[협동 개선 검토 기록](.idea/completed/COOP_UPGRADE.md)
+
+- [미션 20개](docs/duo.md)의 기존 번호를 바꾸지 않는다. 새 미션은 배열 끝에 추가하고 양쪽 초안과 예제, 힌트 세 단계, 해설, 박자 수를 함께 검증한다. 손님과 로그인 기록의 허용 범위는 동일한 목록에서 가져온다.
+- [공동 편집과 방 상태](docs/rooms.md)는 방의 완료 목록, 현재 플레이어의 실제 성공과 개인 기록을 구별한다. 편집과 함께 커서 순번을 전송하며 조합 중인 글자와 비활성 파일의 위치에도 상대의 수정 순서를 반영한다.
+- `npm run test:browser:coop`으로 대화, 동시 입력과 화면 복귀, 새 팀원의 기록 구분을 확인한다. `npm run test:browser:auth`는 별도 로그인 세션 두 개와 손님 저장소를 대조한다.
+
 ## Build Artifact Retention
 
 [.build-artifacts.json](.build-artifacts.json)을 따른다. 소스 직접 실행이라 별도 번들이 없다. 편집 가능한 Blender 원본과 게임에 쓰이는 모델은 함께 관리한다.
 
-소스 배포본은 `scripts/package.py`로 `dist/Loop-Island.zip` 하나를 생성한다. Git에 등록한 배포 대상 파일만 담으며 전용 임시 디렉터리에서 압축 해제 후 다시 검사한다. 생성 시 루트 build-artifacts helper의 `game-source-zip` 그룹을 사용한다.
+소스 배포본은 `scripts/package.py`로 `dist/Loop-Island.zip` 하나를 생성한다. Git에 등록한 배포 대상 파일만 담으며 전용 임시 디렉터리에서 압축 해제 후 다시 검사한다. 루트 build-artifacts의 `game-source-zip` 그룹으로 예약한 번호를 `LOOP_ISLAND_BUILD_ID`에 전달한다. ZIP 주석에서 번호를 대조한 뒤 워크스페이스의 output에 게시한다.

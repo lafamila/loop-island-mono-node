@@ -62,18 +62,23 @@ npm run dev
 
 한 명이 **협동 월드 → 새 월드 만들기**를 선택한다. 친구에게 6자리 초대 코드나 링크를 공유한다. 같은 컴퓨터에서 시험할 때는 탭을 두 개 열 수 있다. 서로 다른 OhAuth 계정을 동시에 쓰려면 일반 창과 시크릿 창처럼 프로필을 나눈다.
 
-만남의 섬에서 키보드 방향키나 WASD로 걷거나 목적지를 눌러 이동한다. 친구에게 인사하거나 대화하고, 별 문으로 걸어가거나 미션 목록에서 골라 함께 입장한다.
+만남의 섬에서 키보드 방향키나 WASD로 걷거나 목적지를 눌러 이동한다. 별 문으로 걸어가거나 미션 목록에서 골라 함께 입장한다. **기본 8개, 심화 6개, 도전 6개** 중 원하는 난이도를 선택할 수 있다.
 
-- 모리와 나리의 파일이 하나씩 있다. 위의 로봇 탭을 눌러 친구 파일도 열고 실시간으로 함께 수정한다. 같은 위치에 동시에 입력하면 두 입력이 모두 남는다.
+- **대화**에 친구의 새 메시지 수가 남는다. 대화를 열면 표시가 사라진다. 작은 화면에서 편집기나 메모리를 키웠다면 로봇 탭 옆 말풍선을 누른다.
+- 로봇 탭을 눌러 두 파일을 함께 수정할 수 있다. 모리의 커서는 민트색, 나리의 커서는 분홍색이다. 내 커서 아래에는 점이 있고 친구 커서에는 이름이 붙는다. 다른 파일을 편집하는 친구에게 가려면 편집기 아래의 친구 이름과 행 번호를 누른다.
 - **미리 보기**는 내 화면에서 두 파일을 시험한다. 두 사람이 **준비하기**를 누르면 같은 코드로 공동 실행을 시작한다. 수정하면 준비가 풀린다.
 - 한 박자에 두 로봇이 한 행동씩 한다. 교차로에서는 `wait()`로 양보한다. `pulse()`로 보낸 신호는 다음 박자에 친구의 `heard()`에서만 확인할 수 있다.
 - 두 로봇의 도착 발판이 다르다. 모리는 민트색 깃발, 나리는 분홍색 하트를 찾는다. 미션마다 스위치 유지 시간이나 동시 도착 조건을 확인한다.
+- **내 기록**은 방이나 팀원을 바꿔도 유지된다. 두 사람이 함께 성공하면 각자의 목록에 **클리어**가 표시된다. 로그인하면 계정별로, 손님으로 플레이하면 같은 브라우저의 해당 주소에 저장한다.
+- 친구가 나가거나 연결이 끊기면 안내가 남는다. 연결이 끊긴 자리는 약 2분 동안 다시 접속할 수 있다. 직접 나가기를 선택하면 자리가 바로 빈다.
 
-[협동 미션 규칙](docs/duo.md) · [방 접속, 동시 편집과 재접속](docs/rooms.md)
+처음 심화에 도전한다면 **11. 산호초의 네 음표**에서 신호와 쉼을 배열에 기록해 보자. **19. 별지기의 네 탑**에서는 상속한 메서드를 다르게 구현해 서로의 다리를 지킨다. **20. 은하수의 마지막 매듭**에서는 갈 때와 돌아올 때 건너는 순서를 바꿔야 한다.
+
+[협동 미션 규칙](docs/duo.md) · [20번 미션 화면](docs/screens/challenge.png) · [방 접속, 동시 편집과 재접속](docs/rooms.md)
 
 ## Seed로 사고하기
 
-각 지역에는 싱글 스테이지 6개와 협동 미션 2개가 있다. 싱글에는 서로 다른 지도 38개가 들어 있다. 허용된 답안 문자열을 정해 두지 않았다. 실제 경로와 수집 결과, 실행한 문법을 확인한다.
+각 지역에는 싱글 스테이지 6개와 협동 미션 5개가 있다. 싱글에는 서로 다른 지도 38개가 들어 있다. 허용된 답안 문자열을 정해 두지 않았다. 실제 경로와 수집 결과, 실행한 문법을 확인한다.
 
 | 지역 | 대표 과제 |
 |---|---|
@@ -110,6 +115,7 @@ npm run lint
 npm run typecheck
 npm run test:auth
 npm run test:browser:all
+npm run test:browser:coop
 npm run test:browser:memory
 npm run test:browser:auth
 npm run test:browser:software
@@ -134,9 +140,18 @@ npm run test:browser:software
 
 `Loop-Island.zip`을 풀고 압축 안의 `Loop-Island` 디렉터리에서 `npm run dev`를 실행한다. 손님 모드에서 전체 캠페인과 협동 월드를 이용할 수 있다. 편집 가능한 Blender 원본과 모델 제작 스크립트도 들어 있다. 실제 OhAuth 임시 로그인은 별도로 설치된 이웃 워크스페이스의 인증 서버가 필요하다. 압축본에는 계정, 회원 정보, 실제 환경 파일과 서비스 시크릿이 없다.
 
-워크스페이스에서 최신 압축본을 다시 만들려면 게임 저장소에서 다음 명령을 실행한다.
+워크스페이스에서 전달용 압축본을 다시 만들려면 게임 저장소에서 다음 명령을 실행한다. 예약한 KST 번호는 ZIP 주석과 게시 디렉터리 이름에 들어간다.
 
 ```sh
-python3 ../.agents/skills/build-artifacts/scripts/artifacts.py build loop-island-web-node \
-  --group game-source-zip --output dist/Loop-Island.zip -- npm run package
+set -eu
+tools=../.agents/skills/build-artifacts/scripts
+repo=loop-island-web-node
+group=game-source-zip
+ticket=$(python3 -B "$tools/release.py" reserve "$repo" --group "$group")
+id=$(printf '%s' "$ticket" | python3 -c 'import json,sys; print(json.load(sys.stdin)["build_id"])')
+LOOP_ISLAND_BUILD_ID="$id" python3 -B "$tools/artifacts.py" build "$repo" \
+  --group "$group" --output dist/Loop-Island.zip -- npm run package
+number=$(python3 -c 'import zipfile; print(zipfile.ZipFile("dist/Loop-Island.zip").comment.decode())')
+python3 -B "$tools/release.py" publish "$repo" --group "$group" --build-id "$id" \
+  --output dist/Loop-Island.zip --actual-build-number "$number" --verified
 ```
