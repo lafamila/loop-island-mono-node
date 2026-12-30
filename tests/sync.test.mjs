@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { MAX_SOURCE, apply, compose, difference, shift, shiftCursor, transform, validOperation } from '../public/net/operations.mjs'
-import { ComposingInput } from '../public/net/document.mjs'
+import { ComposingInput, SharedDocument } from '../public/net/document.mjs'
 
 test('updating a Korean syllable cannot erase a second writer while the IME owns the textarea', () => {
   const input = new ComposingInput('둘\n\n셋')
@@ -20,6 +20,23 @@ test('cancelled IME composition removes only the provisional character', () => {
   input.edit('aㄲb', 2, 2)
   input.receive('aㄲbx')
   assert.deepEqual(input.edit('ab', 1, 1), { text: 'abx', start: 1, end: 1 })
+})
+
+test('one server reply with edits on both sides of a pending syllable preserves the middle', () => {
+  const input = new ComposingInput('AB')
+  const doc = new SharedDocument('AB')
+  doc.write(input.edit('AㅎB', 2, 2).text, 2)
+  const mine = doc.send()
+  const edits = []
+  const changes = [
+    { ...mine, slot: 0, revision: 1 },
+    { slot: 1, revision: 2, op: ['X', 3] },
+    { slot: 1, revision: 3, op: [4, 'Y'] },
+  ]
+  doc.receive('XAㅎBY', 3, changes, 0, null, edits)
+  assert.deepEqual(edits, [['X', 3], [4, 'Y']])
+  input.receive(doc.text, edits)
+  assert.deepEqual(input.edit('A한B', 2, 2), { text: 'XA한BY', start: 3, end: 3 })
 })
 
 test('a remote insertion keeps the stationary caret and excludes new text from an adjacent selection', () => {

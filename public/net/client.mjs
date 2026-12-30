@@ -54,6 +54,7 @@ export class RoomClient {
     this.dispose()
     this.life = new AbortController()
     this.saved = saved
+    this.submittedRun = saved?.submittedRun ?? null
     this.copies = saved?.copies ?? []
     this.docs = saved?.docs?.map(SharedDocument.restore) ?? []
     this.auth = saved ? { code: saved.code, token: saved.token } : null
@@ -128,7 +129,8 @@ export class RoomClient {
       const { mission, epoch } = this.remote
       const docs = this.pending ? this.docs : undefined
       this.storage.setItem(key, JSON.stringify({
-        ...this.auth, connection: this.connection, suspended: this.suspended, epoch, mission, docs, copies: this.copies,
+        ...this.auth, connection: this.connection, suspended: this.suspended,
+        epoch, mission, docs, copies: this.copies, submittedRun: this.submittedRun,
       }))
       this.persisted = true
     } catch {}
@@ -218,7 +220,10 @@ export class RoomClient {
         this.life = new AbortController()
         await this.request({ type: 'leave' })
       }
-    } finally { this.clear() }
+    } finally {
+      // If the last upload failed, offer the unsent copy when this tab rejoins.
+      this.clear(this.pending || this.copies.length > 0)
+    }
   }
 
   async request(packet) {
@@ -285,6 +290,7 @@ export class RoomClient {
     const old = this.remote ?? this.saved
     const changed = old?.epoch !== next.epoch
     const hadEdits = this.pending
+    const remoteEdits = [[], []]
     if (changed) {
       this.selection = this.pose = null
       this.cursorDue = false
@@ -298,10 +304,11 @@ export class RoomClient {
       if (!changed) {
         try {
           const cursor = this.selection?.file === file ? this.selection : null
-          const shifted = doc.receive(source, revision, changes[file], next.slot, cursor)
+          const shifted = doc.receive(source, revision, changes[file], next.slot, cursor, remoteEdits[file])
           if (shifted) this.selection = shifted
           return doc
         } catch {
+          remoteEdits[file] = []
           if (this.selection?.file === file) {
             this.selection = null
             this.cursorDue = false
@@ -314,6 +321,13 @@ export class RoomClient {
       return new SharedDocument(source, revision)
     })
     this.offset = now - Date.now()
+    // The server may have accepted both finishes just before this tab reloaded.
+    // Only the seat that submitted this exact run can redeem that response.
+    const resolved = this.submittedRun !== null && this.submittedRun !== next.run?.id
+    if (resolved) {
+      if (this.saved && this.submittedRun === next.lastWin?.id) next.recoveredWin = true
+      this.submittedRun = null
+    }
     this.remote = next
     if (this.selection && !this.cursorDue && !next.players[next.slot].cursor) {
       // 하트비트 만료 뒤에는 마지막 입력 위치가 같아도 새 순번으로 다시 알린다.
@@ -322,13 +336,13 @@ export class RoomClient {
     }
     this.connected = true
     this.saved = null
-    if (changed || hadEdits) this.save()
-    this.publish()
+    if (changed || hadEdits || resolved) this.save()
+    this.publish(remoteEdits)
     this.scheduleTyping()
     this.schedulePresence()
   }
 
-  publish() {
+  publish(remoteEdits = []) {
     const prev = this.state
     const { slot, players } = this.remote
     const pending = this.pending
@@ -343,7 +357,7 @@ export class RoomClient {
         return { ...player, cursor, ready: !pending && player.ready }
       }),
     }
-    this.onChange(this.state, prev)
+    this.onChange(this.state, prev, remoteEdits)
   }
 
   keepCopy(copy) {
@@ -496,7 +510,13 @@ export class RoomClient {
   }
 
   cancel(runId = this.state?.run?.id ?? null) { return this.exchange({ type: 'cancel', runId }) }
-  finish(value, runId = this.state?.run?.id) { return this.exchange({ type: 'finish', value, runId }) }
+  finish(value, runId = this.state?.run?.id) {
+    if (value && runId && this.state?.run?.id === runId) {
+      this.submittedRun = runId
+      this.save()
+    }
+    return this.exchange({ type: 'finish', value, runId })
+  }
   say(text) { return this.exchange({ type: 'say', text }) }
   emote(value) { return this.exchange({ type: 'emote', value }) }
 }

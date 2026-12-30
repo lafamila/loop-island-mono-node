@@ -227,6 +227,48 @@ test('a pending draft with expired history is kept for explicit conflict resolut
   assert.equal(c.state.conflict, null)
 })
 
+test('a reload can redeem a server-confirmed finish once, without awarding it to the next occupant', async t => {
+  const { pair, client } = await service(t)
+  const storage = memory()
+  const [a, b] = await pair({ storage })
+  await a.select(1)
+  await until(() => b.state.mission === 1)
+  await Promise.all([a.ready(), b.ready()])
+  await until(() => a.state.run && b.state.run)
+  await a.finish(true)
+  a.dispose() // simulate losing the final poll response
+  await b.finish(true)
+  await b.select(2)
+  const resumed = client({ storage })
+  assert.equal(await resumed.resume(), true)
+  assert.equal(resumed.state.recoveredWin, true)
+  assert.equal(resumed.state.lastWin.mission, 1)
+  assert.equal(resumed.state.mission, 2)
+  resumed.dispose()
+  const reloaded = client({ storage })
+  await reloaded.resume()
+  assert.ok(!reloaded.state.recoveredWin)
+  await reloaded.leave()
+  const other = client({ storage })
+  await other.join(b.state.code, '새 친구')
+  assert.ok(!other.state.recoveredWin)
+})
+
+test('leaving with unsent offline edits keeps a private copy for the same room', async t => {
+  const { pair, client } = await service(t)
+  const storage = memory()
+  const [a, b] = await pair({ storage })
+  await a.select(1)
+  await until(() => b.state.mission === 1)
+  a.connected = false
+  a.edit(0, '// 오프라인에서 작업한 코드')
+  await a.leave()
+  const again = client({ storage })
+  await again.join(b.state.code, '복귀')
+  assert.equal(again.state.conflict?.text, '// 오프라인에서 작업한 코드')
+  assert.equal(b.state.files[0], missions[0].starter[0])
+})
+
 test('strict room boundary, body limits, code validation and stale edits', async t => {
   const { raw } = await service(t)
   const create = { type: 'create', name: '친구' }

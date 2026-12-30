@@ -8,9 +8,13 @@ export class ComposingInput {
     this.deferred = difference(text, text)
   }
 
-  receive(text) {
+  receive(text, edits = []) {
     if (text === this.shared) return
-    this.deferred = compose(this.deferred, difference(this.shared, text))
+    // A single prefix/suffix diff could replace the whole composition if
+    // the peer edited both before and after it between two polls.
+    for (const op of edits.length ? edits : [difference(this.shared, text)]) {
+      this.deferred = compose(this.deferred, op)
+    }
     this.shared = text
   }
 
@@ -68,12 +72,14 @@ export class SharedDocument {
     return { revision: this.revision, ...this.sent }
   }
 
-  receive(source, revision, changes, slot, cursor) {
+  receive(source, revision, changes, slot, cursor, remoteEdits = null) {
     const updates = changes?.filter(item => item.revision > this.revision)
     if (revision === this.revision && source === this.source) return cursor
     if (updates?.[0]?.revision !== this.revision + 1) {
       if (this.pending && this.text !== source) throw new Error('편집 기록이 만료됐어요.')
-      if (cursor) cursor = shiftCursor(cursor, difference(this.text, source))
+      const patch = difference(this.text, source)
+      if (cursor) cursor = shiftCursor(cursor, patch)
+      remoteEdits?.push(patch)
       Object.assign(this, new SharedDocument(source, revision))
       return cursor
     }
@@ -86,6 +92,7 @@ export class SharedDocument {
         if (this.sent) [remote, this.sent.op] = transform(remote, this.sent.op)
         if (this.buffer) [remote, this.buffer] = transform(remote, this.buffer)
         if (cursor) cursor = shiftCursor(cursor, remote)
+        remoteEdits?.push(remote)
       }
       this.source = apply(this.source, entry.op)
       this.revision = entry.revision

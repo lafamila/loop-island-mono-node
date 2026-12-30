@@ -1,5 +1,9 @@
 import { clearedMissions, makeCloud, emptyProgress } from './progress.mjs'
 const key = 'loopisland.v1'
+function readGuest() {
+  try { return JSON.parse(localStorage.getItem(key)) } catch { return null }
+}
+
 export async function openSave() {
   let remote
   try {
@@ -9,10 +13,7 @@ export async function openSave() {
   } catch {
     remote = { configured: false, account: null, error: '계정 연결이 끊겨 손님으로 시작해요.' }
   }
-  let raw
-  try {
-    raw = JSON.parse(localStorage.getItem(key))
-  } catch {}
+  const raw = readGuest()
   const data = {
     current: 1,
     drafts: {},
@@ -68,9 +69,17 @@ export async function openSave() {
   const local = cloud ? guest : data
   window.addEventListener('storage', event => {
     if (event.key !== key || !event.newValue) return
-    let latest
-    try { latest = JSON.parse(event.newValue) } catch { return }
-    const union = clearedMissions(local.duo, latest?.duo)
+    let incoming
+    try { incoming = JSON.parse(event.newValue) } catch { return }
+    const latest = readGuest()
+    if (!latest || typeof latest !== 'object') return
+    const stored = clearedMissions(latest.duo)
+    const union = clearedMissions(stored, local.duo, incoming?.duo)
+    // Repair a race between tabs without overwriting the newer solo drafts,
+    // and do not echo a storage event once both lists contain the same IDs.
+    if (union.length > stored.length) {
+      try { localStorage.setItem(key, JSON.stringify({ ...latest, duo: union })) } catch {}
+    }
     if (union.length !== local.duo.length) {
       local.duo = union
       if (!cloud) notify()
@@ -86,7 +95,10 @@ export async function openSave() {
   function write() {
     if (cloud) cloud.write()
     try {
-      localStorage.setItem(key, JSON.stringify(local))
+      const latest = readGuest()
+      local.duo = clearedMissions(local.duo, latest?.duo)
+      const snapshot = cloud && latest ? { ...latest, settings: data.settings, duo: local.duo } : local
+      localStorage.setItem(key, JSON.stringify(snapshot))
       return true
     } catch {
       return !!cloud
