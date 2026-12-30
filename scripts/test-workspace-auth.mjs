@@ -304,7 +304,7 @@ async function verify(players) {
 
   const progress = {
     current: 2, drafts: { 1: '// 첫 등대\nrepeat (4) { step() }' },
-    best: { 1: 4 }, badges: { 1: 3 }, hints: { 1: 1 }, hat: '', duo: [1],
+    best: { 1: 4 }, badges: { 1: 3 }, hints: { 1: 1 }, hat: '', duo: [1, 9, 20],
   }
   const saved = await a.put(mori.id, a.state.revision, progress)
   assert.equal(saved.data.revision, a.state.revision + 1)
@@ -316,7 +316,7 @@ async function verify(players) {
   const rejected = await b.put(mori.id, saved.data.revision, progress, [403])
   assert.equal(rejected.data.progress, undefined)
   assert.equal((await b.get()).progress, null)
-  const second = { ...progress, current: 3, drafts: { 2: 'step()\nright()' } }
+  const second = { ...progress, current: 3, drafts: { 2: 'step()\nright()' }, duo: [3] }
   await b.put(nari.id, b.state.revision, second)
   assert.deepEqual((await a.get()).progress, progress)
   assert.deepEqual((await b.get()).progress, second)

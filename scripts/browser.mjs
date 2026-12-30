@@ -144,13 +144,18 @@ async function single(browser, base) {
   await p.click('[data-camera="top"]')
   await p.click('[data-camera="in"]')
   await p.click('[data-camera="home"]')
+  if (all) {
+    await p.click('#speed')
+    await p.click('#speed')
+    assert.equal(await p.innerText('#speed'), '4×')
+  }
   const work = all ? levels : [levels[6], levels[17], levels[23]]
   for (const level of work) {
     await goStage(p, level.id)
     await typeSource(p, level.solution)
     if ([7, 13, 18, 22, 24].includes(level.id)) await shot(p, 'stage-' + level.id)
     await run(p)
-    await p.waitForSelector('#again')
+    await p.waitForSelector('#again', { timeout: 65000 })
     await p.click('#close')
     const progress = await p.evaluate(() => JSON.parse(localStorage.getItem('loopisland.v1')))
     assert.equal(progress.badges[level.id], 3, level.title)

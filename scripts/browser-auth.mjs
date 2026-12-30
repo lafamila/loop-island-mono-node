@@ -122,8 +122,31 @@ try {
   }
   await shot(p, 'authenticated-duo')
   await logout(b)
-  await p.waitForFunction(() => document.getElementById('partner1').textContent.includes('미접속'))
+  await p.waitForFunction(() => document.getElementById('peerNotice').textContent.includes('나갔어요'))
   assert.equal(await b.evaluate(() => sessionStorage.getItem('loop-island.room.v1')), null)
+  await p.click('#home')
+  await p.waitForSelector('#hub [data-pick="1"].cleared')
+  await logout(p)
+  // The guest on this device has never solved this puzzle. The signed-in
+  // visitor's clear must return even with a new partner in a different room.
+  await p.click('#together')
+  await p.fill('#nickname', '손님')
+  await p.click('#createRoom')
+  await p.waitForSelector('#invite')
+  assert.equal(await p.locator('#hub .cleared').count(), 0)
+  await p.click('#leaveRoom')
+  await p.click('#accept')
+  await p.waitForSelector('body:not(.room)')
+  await login(p, players[0], authBase, gameBase)
+  await b.click('#together')
+  await b.fill('#nickname', '새 친구')
+  await b.click('#createRoom')
+  const freshCode = (await b.innerText('#invite')).trim()
+  await p.click('#together')
+  await p.fill('#roomCode', freshCode)
+  await p.click('#joinRoom')
+  await p.waitForSelector('#hub [data-pick="1"].cleared')
+  assert.equal(await b.locator('#hub .cleared').count(), 0)
   await logout(p)
   assert.deepEqual(
     errors.filter((s) => !s.includes('409')),
