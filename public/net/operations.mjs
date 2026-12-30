@@ -23,11 +23,22 @@ function add(op, part) {
   } else op.push(part)
 }
 
-export function difference(before, after) {
+export function difference(before, after, caret = undefined) {
   let start = 0, end = 0
   const limit = Math.min(before.length, after.length)
   while (start < limit && before[start] === after[start]) start++
   while (end < limit - start && before.at(-1 - end) === after.at(-1 - end)) end++
+  // 같은 글자가 연속되면 공통 접두사만으로는 어느 칸에 입력했는지 모른다.
+  // 최소 변경 길이를 그대로 유지할 수 있을 때만 실제 입력 위치를 우선한다.
+  if (Number.isInteger(caret)) {
+    const inserted = after.length - start - end
+    const removed = before.length - start - end
+    const at = caret - inserted
+    if (at >= 0 && at < start && before.slice(at + removed) === after.slice(caret)) {
+      end += start - at
+      start = at
+    }
+  }
   const op = []
   add(op, start)
   add(op, after.slice(start, after.length - end))
@@ -48,11 +59,13 @@ export function apply(source, op) {
   return next
 }
 
-export function shift(position, op) {
+export function shift(position, op, afterInsertion = true) {
   let read = 0, written = 0
   for (const part of op) {
-    if (typeof part === 'string') written += part.length
-    else {
+    if (typeof part === 'string') {
+      if (!afterInsertion && read === position) return written
+      written += part.length
+    } else {
       if (read + Math.abs(part) > position) return written + (part > 0 ? position - read : 0)
       read += Math.abs(part)
       if (part > 0) written += part
@@ -61,8 +74,11 @@ export function shift(position, op) {
   return written
 }
 
-export function shiftCursor(cursor, op) {
-  return { file: cursor.file, start: shift(cursor.start, op), end: shift(cursor.end, op) }
+export function shiftCursor(cursor, op, own = false) {
+  // 내 커서와 같은 위치에 친구가 입력하면 내 커서는 그 글자 앞에 남는다.
+  // 선택 범위는 양쪽 끝에 새로 붙는 글자를 포함하지 않는다.
+  const start = shift(cursor.start, op, own || cursor.start !== cursor.end)
+  return { file: cursor.file, start, end: Math.max(start, shift(cursor.end, op, own)) }
 }
 
 const size = part => typeof part === 'string' ? part.length : Math.abs(part)

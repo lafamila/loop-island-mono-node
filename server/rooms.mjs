@@ -29,6 +29,7 @@ function label(value, limit) {
 function player(name, slot, now) {
   return {
     token: randomBytes(24).toString('base64url'), seen: now, lastChat: -Infinity, edits: new Set(),
+    connection: 0, suspended: false, cursorSeq: 0,
     data: { name: label(name, 12), online: true, ready: false, finished: null, cursor: null,
       ...initialSpawns[slot], emote: 0, emoteId: 0 },
   }
@@ -73,6 +74,19 @@ function documentInfo(room, packet) {
   return { doc, changes, before: changes[0]?.before ?? doc.source.length }
 }
 
+function readCursor(file, packet, length) {
+  const { start, end, seq } = packet
+  check(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start <= end && end <= length)
+  check(seq === undefined || (Number.isSafeInteger(seq) && seq > 0))
+  return { file, start, end }
+}
+
+function setCursor(member, cursor, seq = member.cursorSeq + 1) {
+  if (seq <= member.cursorSeq) return
+  member.cursorSeq = seq
+  member.data.cursor = cursor
+}
+
 function edit(room, member, slot, packet) {
   const { id, file } = packet
   check(typeof id === 'string' && /^[a-zA-Z0-9_-]{8,64}$/.test(id))
@@ -81,7 +95,18 @@ function edit(room, member, slot, packet) {
   const { doc, changes, before } = documentInfo(room, packet)
   let op = packet.op
   check(validOperation(op, before) && op.length <= 1024, '편집할 코드의 길이와 위치를 확인해 주세요.')
-  for (const entry of changes) op = transform(entry.op, op)[1]
+  // 커서의 좌표는 이 편집을 적용한 직후의 원문 기준이다. 이미 도착한 동료의
+  // 수정을 그 원문 위로 옮겨 같은 위치에서 입력한 두 사람의 커서를 구별한다.
+  let cursor = null
+  if (packet.cursor) {
+    const length = op.reduce((n, part) => n + (typeof part === 'string' ? part.length : Math.max(0, part)), 0)
+    cursor = readCursor(file, packet.cursor, length)
+  }
+  for (const entry of changes) {
+    const [remote, next] = transform(entry.op, op)
+    if (cursor) cursor = shiftCursor(cursor, remote)
+    op = next
+  }
   check(validOperation(op, doc.source.length), '합친 코드가 최대 길이를 넘어요.', 409)
   stop(room)
   const size = op.reduce((n, part) => n + (typeof part === 'string' ? part.length : 4), 0)
@@ -92,13 +117,14 @@ function edit(room, member, slot, packet) {
   member.edits.add(id)
   if (member.edits.size > 128) member.edits.delete(member.edits.values().next().value)
   for (const other of room.players) {
-    const cursor = other?.data.cursor
-    if (cursor?.file === file) other.data.cursor = shiftCursor(cursor, op)
+    const previous = other?.data.cursor
+    if (previous?.file === file) other.data.cursor = shiftCursor(previous, op, other === member)
   }
+  if (cursor) setCursor(member, cursor, packet.cursor.seq)
 }
 
 function act(room, member, slot, packet, time) {
-  const { type, epoch, text, value, x, z, dir, file, start, end } = packet
+  const { type, epoch, text, value, x, z, dir, file } = packet
   const self = member.data
   if (type === 'say') {
     const message = label(text, 140)
@@ -126,9 +152,9 @@ function act(room, member, slot, packet, time) {
       break
     case 'cursor': {
       const { changes, before } = documentInfo(room, packet)
-      check(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start <= end && end <= before)
-      self.cursor = { file, start, end }
-      for (const change of changes) self.cursor = shiftCursor(self.cursor, change.op)
+      let cursor = readCursor(file, packet, before)
+      for (const change of changes) cursor = shiftCursor(cursor, change.op)
+      setCursor(member, cursor, packet.seq)
       break
     }
     case 'edit':
@@ -155,7 +181,10 @@ function act(room, member, slot, packet, time) {
       check(typeof value === 'boolean')
       if (self.finished === null) self.finished = value
       if (room.players.every(p => p?.data.finished !== null)) {
-        if (room.players.every(p => p.data.finished)) room.completed.add(room.mission)
+        if (room.players.every(p => p.data.finished)) {
+          room.completed.add(room.mission)
+          room.lastWin = { id: room.run.id, mission: room.mission }
+        }
         stop(room)
       }
       break
@@ -168,6 +197,7 @@ function snapshot(room, slot, packet, now) {
   return {
     version: room.version, now, code: room.code, slot, mission: room.mission, epoch: room.epoch,
     players: room.players.map(p => p?.data ?? null), chat: room.chat, run: room.run, completed: [...room.completed],
+    lastWin: room.lastWin,
     files: room.docs.map(d => d.source), revisions: room.docs.map(d => d.revision),
     changes: room.docs.map((d, i) => packet.epoch === room.epoch ? changesSince(d, packet.revisions?.[i]) : null),
   }
@@ -199,18 +229,21 @@ export function createRooms({ now = Date.now, maxRooms = 64, onlineMs = 16_000, 
     notify(room)
   }
 
+  function offline(room, member) {
+    if (!member.data.online) return
+    member.data.online = false
+    member.data.cursor = null
+    stop(room)
+    notify(room)
+  }
+
   function sweep() {
     const time = now()
     for (const room of rooms.values()) {
       room.players.forEach((p, slot) => {
         if (!p) return
         if (time - p.seen > seatMs) release(room, slot)
-        else if (p.data.online && time - p.seen > onlineMs) {
-          p.data.online = false
-          p.data.cursor = null
-          stop(room)
-          notify(room)
-        }
+        else if (time - p.seen > onlineMs) offline(room, p)
       })
     }
   }
@@ -227,7 +260,7 @@ export function createRooms({ now = Date.now, maxRooms = 64, onlineMs = 16_000, 
         let key
         do { key = Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join('') } while (rooms.has(key))
         room = { code: key, players: [null, null], version: 0, epoch: 0, sequence: 0, chat: [],
-          drafts: new Map(), completed: new Set(), waiters: new Set() }
+          drafts: new Map(), completed: new Set(), lastWin: null, waiters: new Set() }
         select(room, 0)
       }
       check(room, '초대 코드를 다시 확인해 주세요. 방이 닫혔을 수도 있어요.', 404)
@@ -244,10 +277,35 @@ export function createRooms({ now = Date.now, maxRooms = 64, onlineMs = 16_000, 
     const slot = room?.players.findIndex(p => p && p.token === token) ?? -1
     check(slot !== -1, '접속 시간이 만료됐어요. 코드로 다시 입장해 주세요.', 401)
     const member = room.players[slot]
-    if (type === 'leave') {
+    // 새 문서의 재접속보다 이전 문서의 종료 알림이 늦게 도착할 수 있다.
+    // 현재 접속 세대보다 오래된 요청은 접속 시각이나 자리 상태도 바꾸지 않는다.
+    const { connection = 0 } = packet
+    check(Number.isSafeInteger(connection) && connection >= 0)
+    if (type === 'leave' && connection >= member.connection) {
       release(room, slot)
       return { left: true }
     }
+    if (type === 'suspend') {
+      if (connection < member.connection || (connection === member.connection && member.suspended)) {
+        return { suspended: false }
+      }
+      member.connection = connection
+      member.suspended = true
+      member.seen = time
+      offline(room, member)
+      return { suspended: true }
+    }
+    if (type === 'sync' && connection > member.connection) {
+      member.connection = connection
+      member.suspended = false
+      member.cursorSeq = 0
+      // 새 문서의 sync가 이전 문서의 pagehide보다 먼저 온 경우도 같은 결과가 된다.
+      if (!room.run || packet.afterHide === true) stop(room)
+      member.data.online = true
+      notify(room)
+    }
+    const current = () => check(connection === member.connection && !member.suspended, '이전 연결이 종료됐어요.', 410)
+    current()
     member.seen = time
     if (!member.data.online) {
       member.data.online = true
@@ -256,6 +314,7 @@ export function createRooms({ now = Date.now, maxRooms = 64, onlineMs = 16_000, 
     if (type === 'poll' && packet.since === room.version) {
       await waitForChange(room, slot, response, pollMs)
       check(room.players[slot] === member, '이미 퇴장한 방이에요.', 401)
+      current()
     } else if (type !== 'poll' && type !== 'sync') {
       act(room, member, slot, packet, time)
       notify(room)

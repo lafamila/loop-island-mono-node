@@ -1,6 +1,41 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { MAX_SOURCE, apply, compose, difference, shift, transform, validOperation } from '../public/net/operations.mjs'
+import { MAX_SOURCE, apply, compose, difference, shift, shiftCursor, transform, validOperation } from '../public/net/operations.mjs'
+import { ComposingInput } from '../public/net/document.mjs'
+
+test('updating a Korean syllable cannot erase a second writer while the IME owns the textarea', () => {
+  const input = new ComposingInput('둘\n\n셋')
+  assert.equal(input.edit('둘\nㄱ\n셋', 3, 3).text, '둘\nㄱ\n셋')
+  input.receive('둘\nㄱ\n셋!')
+  input.receive('A둘\nㄱ\n셋!')
+  const next = input.edit('둘\n가\n셋', 3, 3)
+  assert.deepEqual(next, { text: 'A둘\n가\n셋!', start: 4, end: 4 })
+  input.receive(next.text)
+  input.receive('A둘\n가B\n셋!')
+  assert.deepEqual(input.edit('둘\n강\n셋', 3, 3), { text: 'A둘\n강B\n셋!', start: 4, end: 4 })
+})
+
+test('cancelled IME composition removes only the provisional character', () => {
+  const input = new ComposingInput('ab')
+  input.edit('aㄲb', 2, 2)
+  input.receive('aㄲbx')
+  assert.deepEqual(input.edit('ab', 1, 1), { text: 'abx', start: 1, end: 1 })
+})
+
+test('a remote insertion keeps the stationary caret and excludes new text from an adjacent selection', () => {
+  const caret = { file: 0, start: 3, end: 3 }
+  const insertion = [3, '글자', 2]
+  assert.deepEqual(shiftCursor(caret, insertion), caret)
+  assert.deepEqual(shiftCursor(caret, insertion, true), { file: 0, start: 5, end: 5 })
+  assert.deepEqual(shiftCursor({ file: 1, start: 1, end: 3 }, insertion), { file: 1, start: 1, end: 3 })
+  assert.deepEqual(shiftCursor({ file: 1, start: 3, end: 4 }, insertion), { file: 1, start: 5, end: 6 })
+})
+
+test('a caret hint places identical characters at the edited offset without expanding unrelated changes', () => {
+  assert.deepEqual(difference('aaaa', 'aaaaa', 2), [1, 'a', 3])
+  assert.deepEqual(difference('aaaa', 'aaa', 1), [1, -1, 2])
+  assert.deepEqual(difference('text', 'xtext', 5), ['x', 4])
+})
 
 test('simultaneous typing at one caret keeps both full insertions in server order', () => {
   const base = 'step()'

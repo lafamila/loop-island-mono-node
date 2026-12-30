@@ -140,7 +140,7 @@ test('mission drafts, readiness changes, one shared run, retries and progression
   await a.select(1)
   await until(() => b.state.mission === 1)
   assert.deepEqual(b.state.files, edited)
-  await assert.rejects(b.select(9), { status: 400 })
+  await assert.rejects(b.select(missions.length + 1), { status: 400 })
 })
 
 test('concurrent editing under lag preserves sent and buffered typing, cursor and both files', async t => {
@@ -322,11 +322,14 @@ test('refresh retries interrupted reads, and a stale run cannot finish the next 
 test('a rejoined player can recover unsent offline work after their previous seat expires', async t => {
   let now = 5000
   const { pair, client } = await service(t, { now: () => now, onlineMs: 100, seatMs: 400 })
-  const storage = memory()
-  const [a, b] = await pair({ storage })
+  const storage = memory(), events = new EventTarget()
+  const [a, b] = await pair({ storage, events })
   await a.select(1)
   await until(() => b.state.mission === 1)
   a.edit(1, 'print("나리")')
+  events.dispatchEvent(new Event('pagehide'))
+  // 이전 요청이 모두 무효화된 뒤 모의 시계를 움직인다.
+  await until(() => b.state.players[0]?.online === false)
   a.dispose()
   now += 300
   await b.emote(1)
@@ -491,4 +494,306 @@ test('leave cancels the outstanding long poll before releasing the seat', async 
   await user.leave()
   assert.equal(pendingAtLeave,false)
   assert.equal(user.state,null)
+})
+
+test('lastWin names only the matching two-person finish and survives retries, mission changes and new peers', async t => {
+  const { pair, client } = await service(t)
+  const [a, b] = await pair()
+  assert.equal(a.state.lastWin, null)
+  await a.select(1)
+  await until(() => b.state.mission === 1)
+  async function start() {
+    await Promise.all([a.ready(), b.ready()])
+    await until(() => a.state.run && b.state.run)
+    return a.state.run.id
+  }
+  const win = { id: await start(), mission: 1 }
+  await a.finish(true)
+  assert.equal(a.state.lastWin, null)
+  await b.finish(true)
+  await until(() => a.state.lastWin?.id === win.id)
+  assert.deepEqual(b.state.lastWin, win)
+  assert.deepEqual(a.state.completed, [1])
+  const canceled = await start()
+  await a.finish(true)
+  await b.cancel(canceled)
+  await until(() => !a.state.run)
+  assert.deepEqual(a.state.lastWin, win)
+  assert.notEqual(canceled, win.id)
+  await start()
+  await Promise.all([a.finish(true), b.finish(false)])
+  await until(() => !a.state.run && !b.state.run)
+  assert.deepEqual(a.state.lastWin, win)
+  await a.select(2)
+  await b.leave()
+  const c = client()
+  await c.join(a.state.code, '새 친구')
+  assert.equal(c.state.mission, 2)
+  assert.deepEqual(c.state.lastWin, win)
+  assert.equal(c.state.run, null)
+})
+
+test('pagehide uses an authenticated keepalive, clears readiness and preserves the seat and pending edits', async t => {
+  const { pair, client } = await service(t)
+  const events = new EventTarget()
+  const hidden = []
+  const [a, b] = await pair({
+    events,
+    fetch(url, init) {
+      if (JSON.parse(init.body).type === 'suspend') hidden.push({ url, init })
+      return fetch(url, init)
+    },
+  })
+  await a.select(1)
+  await until(() => b.state.mission === 1)
+  await b.ready()
+  await until(() => a.state.players[1].ready)
+  events.dispatchEvent(new Event('blur'))
+  events.dispatchEvent(new Event('visibilitychange'))
+  assert.equal(hidden.length, 0)
+  const source = a.state.files[0]
+  a.edit(0, source + '\nstep()')
+  events.dispatchEvent(new Event('pagehide'))
+  assert.equal(hidden.length, 1)
+  const { url, init } = hidden[0]
+  assert.equal(new URL(url).pathname, '/api/room')
+  assert.equal(new URL(url).search, '')
+  assert.equal(init.keepalive, true)
+  assert.equal(init.credentials, 'omit')
+  assert.ok(init.headers.Authorization.startsWith('Bearer '))
+  assert.ok(!init.signal?.aborted)
+  assert.ok(!init.body.includes('step()'))
+  await until(() => b.state.players[0]?.online === false)
+  assert.equal(b.state.players[1].ready, false)
+  await assert.rejects(client().join(b.state.code, '빈자리?'), { status: 409 })
+  b.edit(0, '// 원격\n' + source)
+  await b.flush()
+  events.dispatchEvent(new Event('pageshow'))
+  await until(() => b.state.players[0]?.online && !a.state.pending && a.state.connected)
+  await until(() => b.state.files[0] === '// 원격\n' + source + '\nstep()')
+  assert.equal(a.state.slot, 0)
+  assert.equal(a.state.mission, 1)
+  assert.equal(a.state.conflict, null)
+  await a.leave()
+  events.dispatchEvent(new Event('pagehide'))
+  assert.equal(hidden.length, 1)
+  await until(() => !b.state.players[0])
+})
+
+test('late pagehide or requests from the old document cannot disconnect, edit or release the resumed seat', async t => {
+  const { pair, client, raw } = await service(t)
+  const storage = memory(), events = new EventTarget()
+  const gate = Promise.withResolvers()
+  let suspend, reply
+  const [a, b] = await pair({
+    events, storage,
+    fetch(url, init) {
+      const msg = JSON.parse(init.body)
+      if (msg.type !== 'suspend') return fetch(url, init)
+      suspend = msg
+      reply = gate.promise.then(() => fetch(url, init))
+      return reply
+    },
+  })
+  const { code, token } = JSON.parse(storage.getItem('loop-island.room.v1'))
+  events.dispatchEvent(new Event('pagehide'))
+  assert.ok(suspend)
+  a.dispose()
+  const c = client({ storage })
+  assert.ok(await c.resume())
+  await b.emote(1)
+  await c.select(1)
+  await until(() => b.state.mission === 1)
+  await b.ready()
+  gate.resolve()
+  await reply
+  for (const type of ['poll', 'say', 'leave']) {
+    const result = await raw({ type, code, connection: suspend.connection, text: '이전 페이지' }, token)
+    assert.equal(result.status, 410)
+  }
+  await b.emote(2)
+  assert.equal(b.state.players[0].online, true)
+  assert.equal(b.state.players[1].ready, true)
+  assert.deepEqual(b.state.chat, [])
+})
+
+test('two writers at the same insertion point retain their own caret and see both new positions', async t => {
+  const { pair } = await service(t)
+  const [a, b] = await pair()
+  await a.select(1)
+  await until(() => b.state.mission === 1)
+  const source = a.state.files[0]
+  a.cursor(0, 0)
+  b.cursor(0, 0)
+  await until(() => a.state.players[1].cursor && b.state.players[0].cursor)
+  a.edit(0, '모리' + source, 2)
+  b.edit(0, '나리' + source, 2)
+  await Promise.all([a.flush(), b.flush()])
+  await until(() => a.state.files[0] === b.state.files[0])
+  const expected = ['모리', '나리'].map(name => a.state.files[0].indexOf(name) + name.length)
+  assert.deepEqual(expected.toSorted(), [2, 4])
+  await until(() => [a, b].every(c => c.state.players.every((p, i) => p.cursor?.start === expected[i])))
+  for (const c of [a, b]) {
+    assert.deepEqual(c.state.players.map(p => p.cursor.end), expected)
+    assert.equal(c.state.conflict, null)
+  }
+})
+
+test('an earlier cursor request cannot overwrite the caret carried by the subsequent edit', async t => {
+  const { pair } = await service(t)
+  const gate = Promise.withResolvers()
+  let delayed = false, reply
+  const [a, b] = await pair({
+    fetch(url, init) {
+      if (JSON.parse(init.body).type !== 'cursor' || delayed) return fetch(url, init)
+      delayed = true
+      reply = gate.promise.then(() => fetch(url, init))
+      return reply
+    },
+  })
+  await a.select(1)
+  await until(() => b.state.mission === 1)
+  const source = a.state.files[0]
+  a.cursor(0, 0)
+  await until(() => delayed)
+  a.edit(0, source + '\nstep()', source.length + 7)
+  await a.flush()
+  await until(() => b.state.files[0] !== source)
+  assert.equal(b.state.players[0].cursor?.start, source.length + 7)
+  gate.resolve()
+  await reply
+  await b.emote(3)
+  assert.equal(b.state.players[0].cursor?.start, source.length + 7)
+})
+
+test('different-line edits keep both caret positions, including a stationary partner through continued typing', async t => {
+  const { pair } = await service(t)
+  const [a, b] = await pair()
+  await a.select(1)
+  await until(() => b.state.mission === 1)
+  a.edit(0, 'abc\ndef', 1)
+  await a.flush()
+  await until(() => b.state.files[0] === 'abc\ndef')
+  a.edit(0, 'a가bc\ndef', 2)
+  b.edit(0, 'abc\nd나ef', 6)
+  await Promise.all([a.flush(), b.flush()])
+  await until(() => [a, b].every(c => c.state.files[0] === 'a가bc\nd나ef'))
+  for (const c of [a, b]) assert.deepEqual(c.state.players.map(p => p.cursor?.start), [2, 7])
+  for (let i = 1; i <= 3; i++) {
+    a.edit(0, 'a가' + '가'.repeat(i) + 'bc\nd나ef', 2 + i)
+    await a.flush()
+    await until(() => b.state.files[0] === a.state.files[0])
+    for (const c of [a, b]) assert.deepEqual(c.state.players.map(p => p.cursor?.start), [2 + i, 7 + i])
+  }
+  await b.emote(4)
+  assert.deepEqual(b.state.players.map(p => p.cursor?.start), [5, 10])
+})
+
+test('heartbeat recovery restores a stationary cursor even with no new keystrokes', async t => {
+  let now = 100, offline = false
+  const { pair } = await service(t, { now: () => now, onlineMs: 200, seatMs: 1500 })
+  const [a, b] = await pair({
+    fetch(url, init) {
+      if (offline && JSON.parse(init.body).type === 'poll') return Promise.reject(new Error('offline'))
+      return fetch(url, init)
+    },
+  })
+  await a.select(1)
+  await until(() => b.state.mission === 1)
+  a.cursor(0, 3)
+  await until(() => b.state.players[0].cursor?.start === 3)
+  offline = true
+  await until(() => !a.state.connected)
+  now += 250
+  await b.emote(1)
+  assert.equal(b.state.players[0].online, false)
+  assert.equal(b.state.players[0].cursor, null)
+  offline = false
+  await until(() => b.state.players[0].online && b.state.players[0].cursor?.start === 3)
+  assert.equal(a.state.connected, true)
+})
+
+test('suspended seats ignore delayed traffic, cancel active runs and only resume on a new page generation', async t => {
+  const { raw } = await service(t)
+  const { payload: a } = await raw({ type: 'create', name: '모리' })
+  const { code } = a
+  const { payload: b } = await raw({ type: 'join', code, name: '나리' })
+  const { payload: mission } = await raw({ type: 'select', code, epoch: a.epoch, mission: 1 }, a.token)
+  const ready = { type: 'ready', code, value: true, epoch: mission.epoch, revisions: mission.revisions }
+  await raw(ready, a.token)
+  const run = (await raw(ready, b.token)).payload.run
+  assert.ok(run)
+  const suspend = { type: 'suspend', code, connection: 0 }
+  assert.equal((await raw(suspend)).status, 401)
+  assert.equal((await raw(suspend, a.token)).payload.suspended, true)
+  assert.equal((await raw(suspend, a.token)).payload.suspended, false)
+  const sync = { type: 'sync', code }
+  for (const type of ['poll', 'sync', 'say']) {
+    assert.equal((await raw({ type, code, connection: 0, text: 'late' }, a.token)).status, 410)
+  }
+  const peer = (await raw(sync, b.token)).payload
+  assert.equal(peer.players[0].online, false)
+  assert.equal(peer.run, null)
+  assert.equal(peer.lastWin, null)
+  assert.ok(peer.players.every(p => !p.ready))
+  const restored = (await raw({ ...sync, connection: 1 }, a.token)).payload
+  assert.equal(restored.players[0].online, true)
+  assert.equal(restored.mission, 1)
+  assert.equal(restored.slot, 0)
+  assert.equal((await raw(suspend, a.token)).payload.suspended, false)
+  assert.ok((await raw(sync, b.token)).payload.players[0].online)
+})
+
+test('a refresh that beats the old pagehide cancels that run, never a new one', async t => {
+  const { pair, client } = await service(t)
+  const storage = memory(), events = new EventTarget(), gate = Promise.withResolvers()
+  let late
+  const [a, b] = await pair({
+    storage, events,
+    fetch(url, init) {
+      if (JSON.parse(init.body).type !== 'suspend') return fetch(url, init)
+      late = gate.promise.then(() => fetch(url, init))
+      return late
+    },
+  })
+  await a.select(1)
+  await until(() => b.state.mission === 1)
+  await Promise.all([a.ready(), b.ready()])
+  await until(() => a.state.run && b.state.run)
+  const first = a.state.run.id
+  events.dispatchEvent(new Event('pagehide'))
+  const c = client({ storage })
+  assert.ok(await c.resume())
+  await until(() => !b.state.run && !c.state.run)
+  await Promise.all([b.ready(), c.ready()])
+  await until(() => b.state.run && c.state.run)
+  assert.notEqual(c.state.run.id, first)
+  gate.resolve()
+  await late
+  await b.emote(1)
+  assert.equal(b.state.run.id, c.state.run.id)
+  assert.equal(b.state.lastWin, null)
+})
+
+test('an explicit departure during BFCache recovery releases the seat and never resurrects a stale session', async t => {
+  const { pair } = await service(t)
+  const events = new EventTarget(), gate = Promise.withResolvers()
+  let restore
+  const [a, b] = await pair({
+    events,
+    fetch(url, init) {
+      if (JSON.parse(init.body).type !== 'sync') return fetch(url, init)
+      restore = gate.promise.then(() => fetch(url, init))
+      return restore
+    },
+  })
+  events.dispatchEvent(new Event('pagehide'))
+  await until(() => b.state.players[0]?.online === false)
+  events.dispatchEvent(new Event('pageshow'))
+  assert.equal(a.state.connected, false)
+  await a.leave()
+  gate.resolve()
+  await assert.rejects(restore, { name: 'AbortError' })
+  await until(() => b.state.players[0] === null)
+  assert.equal(a.state, null)
 })

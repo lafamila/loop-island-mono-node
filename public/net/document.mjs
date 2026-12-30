@@ -1,5 +1,35 @@
 import { MAX_SOURCE, apply, compose, difference, shiftCursor, transform, validOperation } from './operations.mjs'
 
+// The browser owns the textarea until compositionend. Rebase each IME edit
+// onto the changes the other player made while the DOM could not be replaced.
+export class ComposingInput {
+  constructor(text) {
+    this.local = this.shared = text
+    this.deferred = difference(text, text)
+  }
+
+  receive(text) {
+    if (text === this.shared) return
+    this.deferred = compose(this.deferred, difference(this.shared, text))
+    this.shared = text
+  }
+
+  edit(text, start, end) {
+    const change = difference(this.local, text, start === end ? start : undefined)
+    this.deferred = transform(this.deferred, change)[0]
+    this.local = text
+    this.shared = apply(text, this.deferred)
+    const cursor = shiftCursor({ start, end }, this.deferred)
+    return { text: this.shared, start: cursor.start, end: cursor.end }
+  }
+
+  peer(cursor) {
+    return cursor && this.local !== this.shared
+      ? shiftCursor(cursor, difference(this.shared, this.local))
+      : cursor
+  }
+}
+
 // 한 파일당 서버가 확인한 원문, 전송 중인 편집 하나와 다음에 보낼 누적 편집 하나.
 export class SharedDocument {
   constructor(source, revision = 0) {
@@ -22,10 +52,10 @@ export class SharedDocument {
     return cursor
   }
 
-  write(next) {
+  write(next, caret) {
     const prev = this.text
     if (prev === next) return
-    const op = difference(prev, next)
+    const op = difference(prev, next, caret)
     this.buffer = this.buffer ? compose(this.buffer, op) : op
   }
 

@@ -31,6 +31,9 @@ function pause(ms, signal) {
 export class RoomClient {
   constructor(options = {}) {
     this.storage = options.storage ?? tabStorage()
+    this.events = options.events ?? globalThis.window
+    this.onHide = () => this.suspend()
+    this.onShow = () => this.restorePage()
     this.fetch = options.fetch ?? globalThis.fetch.bind(globalThis)
     this.endpoint = (options.baseURL || '').replace(/\/$/, '') + '/api/room'
     this.onChange = options.onChange ?? (() => {})
@@ -54,6 +57,10 @@ export class RoomClient {
     this.copies = saved?.copies ?? []
     this.docs = saved?.docs?.map(SharedDocument.restore) ?? []
     this.auth = saved ? { code: saved.code, token: saved.token } : null
+    this.connection = saved ? (saved.connection ?? 0) + 1 : 0
+    this.cursorSeq = 0
+    this.suspended = false
+    this.persisted = false
     this.remote = null
     this.connected = true
     this.leaving = false
@@ -83,6 +90,8 @@ export class RoomClient {
     }
     this.receive(response)
     this.save()
+    this.events?.addEventListener('pagehide', this.onHide)
+    this.events?.addEventListener('pageshow', this.onShow)
     this.poll(this.life)
     return this.state
   }
@@ -105,7 +114,7 @@ export class RoomClient {
       } catch {}
     } catch { return false }
     try {
-      return !!(await this.enter({ type: 'sync' }, saved))
+      return !!(await this.enter({ type: 'sync', afterHide: saved.suspended === true }, saved))
     } catch (error) {
       if (error.status !== 401) throw error
       this.clear(true)
@@ -114,15 +123,24 @@ export class RoomClient {
   }
 
   save() {
-    if (!this.auth || !this.remote) return
+    if (!this.auth || !this.remote || !this.storage) return
     try {
       const { mission, epoch } = this.remote
       const docs = this.pending ? this.docs : undefined
-      this.storage?.setItem(key, JSON.stringify({ ...this.auth, epoch, mission, docs, copies: this.copies }))
+      this.storage.setItem(key, JSON.stringify({
+        ...this.auth, connection: this.connection, suspended: this.suspended, epoch, mission, docs, copies: this.copies,
+      }))
+      this.persisted = true
     } catch {}
   }
 
   dispose() {
+    this.events?.removeEventListener('pagehide', this.onHide)
+    this.events?.removeEventListener('pageshow', this.onShow)
+    this.disconnect()
+  }
+
+  disconnect() {
     this.life.abort()
     clearTimeout(this.retry)
     clearTimeout(this.typing)
@@ -132,19 +150,58 @@ export class RoomClient {
     this.cursorDue = false
   }
 
-  clear(expired = false) {
+  suspend() {
+    if (!this.state || this.suspended || this.leaving) return
+    this.suspended = true
+    this.save()
+    this.disconnect()
+    this.connected = false
+    // 탭 전환은 pagehide가 아니다. 종료 알림은 폴링을 취소하는 signal과 분리한다.
+    // 창이 강제 종료되거나 keepalive를 보낼 수 없으면 서버의 하트비트가 처리한다.
+    const { token, code } = this.auth
+    this.fetch(this.endpoint, {
+      method: 'POST', keepalive: true, credentials: 'omit', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ type: 'suspend', code, connection: this.connection }),
+    }).catch(() => {})
+  }
+
+  restorePage() {
+    if (!this.suspended || !this.state || this.leaving) return
+    this.suspended = false
+    let latest
+    try { latest = JSON.parse(this.storage?.getItem(key) ?? 'null') } catch {}
+    // BFCache에 있던 동안 같은 탭에서 다른 방으로 이동하거나 편집을 이어간 경우.
+    const replaced = latest && (latest.token !== this.auth.token || latest.connection > this.connection)
+    if ((latest === null && this.persisted) || replaced) {
+      const sameSeat = latest?.token === this.auth.token
+      this.clear(false, true)
+      if (sameSeat) this.resume().catch(this.onError)
+      return
+    }
+    this.life = new AbortController()
+    this.connection++
+    this.cursorDue = !!this.selection
+    this.save()
+    this.publish()
+    this.poll(this.life, true)
+  }
+
+  clear(expired = false, keepStorage = false) {
     this.dispose()
-    try {
-      if (expired && (this.pending || this.copies.length)) {
-        const { code, mission } = this.remote ?? this.saved
-        const copies = [...this.copies]
-        this.docs.forEach((doc, file) => {
-          if (doc.pending) copies.push({ file, text: doc.text, mission })
-        })
-        this.storage?.setItem(draftKey, JSON.stringify({ code, copies }))
-      }
-      this.storage?.removeItem(key)
-    } catch {}
+    if (!keepStorage) {
+      try {
+        if (expired && (this.pending || this.copies.length)) {
+          const { code, mission } = this.remote ?? this.saved
+          const copies = [...this.copies]
+          this.docs.forEach((doc, file) => {
+            if (doc.pending) copies.push({ file, text: doc.text, mission })
+          })
+          this.storage?.setItem(draftKey, JSON.stringify({ code, copies }))
+        }
+        this.storage?.removeItem(key)
+      } catch {}
+    }
     this.auth = this.remote = null
     const old = this.state
     this.state = null
@@ -169,7 +226,7 @@ export class RoomClient {
     const headers = { 'Content-Type': 'application/json' }
     if (this.auth) headers.Authorization = 'Bearer ' + this.auth.token
     const payload = {
-      code: this.auth?.code, epoch: this.remote?.epoch ?? this.saved?.epoch,
+      code: this.auth?.code, connection: this.connection, epoch: this.remote?.epoch ?? this.saved?.epoch,
       revisions: this.docs.map(d => d.revision), ...packet,
     }
     let response, data
@@ -197,15 +254,16 @@ export class RoomClient {
     return this.state
   }
 
-  async poll(life) {
+  async poll(life, reconnect = false) {
     let delay = 0
     try {
-      await this.exchange({ type: 'poll', since: this.remote.version })
+      await this.exchange(reconnect ? { type: 'sync', afterHide: true } : { type: 'poll', since: this.remote.version })
+      reconnect = false
       this.backoff = 0
     } catch (error) {
       if (life.signal.aborted || this.leaving) return
-      if (error.status === 401) {
-        this.clear(true)
+      if (error.status === 401 || error.status === 410) {
+        this.clear(true, error.status === 410)
         this.onError(error)
         return
       }
@@ -216,7 +274,7 @@ export class RoomClient {
       }
       this.backoff = delay = Math.min(5000, (this.backoff || 250) * 2)
     }
-    if (!life.signal.aborted) this.retry = setTimeout(() => this.poll(life), delay)
+    if (!life.signal.aborted) this.retry = setTimeout(() => this.poll(life, reconnect), delay)
   }
 
   get pending() { return this.docs.some(doc => doc.pending) }
@@ -257,6 +315,11 @@ export class RoomClient {
     })
     this.offset = now - Date.now()
     this.remote = next
+    if (this.selection && !this.cursorDue && !next.players[next.slot].cursor) {
+      // 하트비트 만료 뒤에는 마지막 입력 위치가 같아도 새 순번으로 다시 알린다.
+      this.cursorSeq++
+      this.cursorDue = true
+    }
     this.connected = true
     this.saved = null
     if (changed || hadEdits) this.save()
@@ -308,8 +371,8 @@ export class RoomClient {
       this.onError(new ConnectionError(this.state.run ? '실행을 멈춘 뒤 수정해 주세요.' : '파일마다 최대 8,192자까지 입력할 수 있어요.', 400))
       return false
     }
-    this.docs[file].write(text)
-    this.cursorDue = this.cursor(file, start, end)
+    this.docs[file].write(text, start === end ? start : undefined)
+    this.cursor(file, start, end, true)
     this.save()
     this.publish()
     this.scheduleTyping()
@@ -346,9 +409,13 @@ export class RoomClient {
       const file = this.docs.findIndex(doc => doc.pending)
       const doc = this.docs[file]
       const change = doc.send()
+      // 한 번의 응답에서 문서와 커서를 함께 볼 수 있도록 보낸다. 재전송 중
+      // 아직 합치지 않은 입력이 있으면 그 입력을 내보낼 때 커서도 함께 보낸다.
+      const cursor = this.selection?.file === file && !doc.buffer ? { ...this.selection, seq: this.cursorSeq } : null
+      if (cursor) this.cursorDue = false
       this.save()
       try {
-        await this.exchange({ type: 'edit', file, ...change })
+        await this.exchange({ type: 'edit', file, ...change, cursor })
       } catch (error) {
         if (life.signal.aborted || doc.sent?.id !== change.id || doc !== this.docs[file]) continue
         if (error.status === 400 || error.status === 409 || error.status === 413) {
@@ -368,11 +435,12 @@ export class RoomClient {
     }
   }
 
-  cursor(file, start, end = start) {
+  cursor(file, start, end = start, force = false) {
     if (!this.state?.mission || (file !== 0 && file !== 1) || !Number.isInteger(start) || !Number.isInteger(end)) return false
-    if (this.selection?.file === file && this.selection.start === start && this.selection.end === end) return true
+    if (!force && this.selection?.file === file && this.selection.start === start && this.selection.end === end) return true
     if (start < 0 || end < start || end > this.docs[file].text.length) return false
     this.selection = { file, start, end }
+    this.cursorSeq++
     this.cursorDue = true
     this.schedulePresence()
     return true
@@ -386,7 +454,7 @@ export class RoomClient {
   }
 
   schedulePresence() {
-    const cursorReady = this.cursorDue && this.selection && !this.pending
+    const cursorReady = this.cursorDue && this.selection && !this.docs[this.selection.file].pending
     if (!this.connected || this.presence || this.life.signal.aborted || (!this.pose && !cursorReady)) return
     const life = this.life
     this.presence = setTimeout(async () => {
@@ -394,29 +462,33 @@ export class RoomClient {
       this.pose = null
       try {
         if (pose && !this.remote.mission) await this.exchange({ type: 'move', ...pose })
-        else if (this.cursorDue && this.selection && !this.pending) {
+        else if (this.cursorDue && this.selection && !this.docs[this.selection.file].pending) {
           this.cursorDue = false
           const { file } = this.selection
-          await this.exchange({ type: 'cursor', ...this.selection, revision: this.docs[file].revision })
+          await this.exchange({ type: 'cursor', ...this.selection, seq: this.cursorSeq, revision: this.docs[file].revision })
         }
       } catch {
-        // 위치와 포인터는 다음 입력으로 갱신한다. 접속 복구는 poll이 맡는다.
+        if (!life.signal.aborted && this.selection) this.cursorDue = true
       } finally {
         if (!life.signal.aborted) {
           this.presence = null
           this.schedulePresence()
         }
       }
-    }, 85)
+    }, cursorReady ? 65 : 85)
   }
 
   async select(mission) {
+    const life = this.life
     if (this.pending) await this.flush()
+    if (life.signal.aborted) return this.state
     return this.exchange({ type: 'select', mission })
   }
 
   async ready(value = true) {
+    const life = this.life
     if (this.pending) await this.flush()
+    if (life.signal.aborted) return this.state
     if (value && this.copies.some(c => c.mission === this.state.mission)) {
       throw new ConnectionError('먼저 보관한 코드 사본을 확인해 주세요.', 409)
     }
