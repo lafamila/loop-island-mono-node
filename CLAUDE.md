@@ -19,7 +19,7 @@
 | 토큰 · 세션 · 갱신 | 서버가 서명, 발급자, 대상, 유효 기간, nonce, 권한과 게임 정책 확인 및 갱신. HttpOnly 세션 |
 | 권한 분기 · 거부 | 계정별 저장소 접근 차단 후 안내. 현재 로그인 방식이 카카오이면 게임 정책 적용 |
 | 서비스 자격 증명 · scope | 별도 자격 증명 없음. openid profile email service.permission |
-| 로컬 · 배포 환경 | .env.example 참고. 운영은 승인된 HTTPS 주소와 client secret 필요 |
+| 로컬 · 배포 환경 | 개발은 .env.example. 운영은 docs/deploy/production.env.example과 승인된 loop-island-web 시크릿 사용 |
 | 비밀 보호 | 클라이언트 시크릿과 토큰은 서버에만 둔다. 방에 계정 식별자나 이메일을 공개하지 않는다 |
 
 ## 검토
@@ -42,6 +42,12 @@
 - `public/game/index.mjs`와 `duo.mjs`에서 코드 실행 순서와 실제 이동 번호를 연결한다. 싱글 채점과 협동 동기화는 기존 행동 수와 박자를 기준으로 한다.
 - `public/ui/memory-tape.mjs`는 값을 되감고 `public/ui/memory.mjs`는 칸과 이름표, 이력을 표시한다. 코드 또는 협동 파일이 바뀌면 이전 편집본의 재생을 중지한다.
 - 기능을 수정한 뒤 `npm test`, `npm run typecheck`, `npm run lint`, `npm run test:browser:memory`, `npm run test:browser:all`로 검증한다. 브라우저 실행 도구는 [검증 문서](docs/verification.md)를 참조한다.
+
+## 운영 배포
+
+GitHub의 `lafamila/loop-island-mono-node` main과 연결한다. [NAS 배포 안내](docs/deployment.md)와 `scripts/deploy-loop-island-prod.sh`가 기준이다. `code.lafamila.xyz`에서 원래 Host를 유지해 `127.0.0.1:3056`으로 전달한다. 계정 저장 볼륨은 `loop-island-saves`이며 재배포 시 보존한다.
+
+배포 변경 시 `bash -n scripts/deploy-loop-island-prod.sh`, `./scripts/deploy-loop-island-prod.sh --dry-run`, `node --test tests/deploy*.test.mjs`로 검사한다. 실제 배포와 운영 서비스 신청은 별도다.
 
 ## Build Artifact Retention
 

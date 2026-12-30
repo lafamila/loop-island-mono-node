@@ -1,0 +1,27 @@
+{
+  "serviceKey": "loop-island",
+  "category": "game",
+  "name": "루프 아일랜드",
+  "description": "Seed 코드를 실행해 탐험하는 3D 코딩 게임과 계정별 진행도 저장",
+  "permissions": [],
+  "oidcClients": [
+    {
+      "clientId": "loop-island-web",
+      "clientType": "confidential",
+      "requirePkce": true,
+      "redirectUris": [
+        "https://code.lafamila.xyz/auth/callback"
+      ],
+      "postLogoutRedirectUris": [
+        "https://code.lafamila.xyz/"
+      ],
+      "allowedScopes": [
+        "openid",
+        "profile",
+        "email",
+        "service.permission"
+      ]
+    }
+  ],
+  "serviceCredentials": []
+}

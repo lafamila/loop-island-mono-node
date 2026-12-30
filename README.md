@@ -117,17 +117,16 @@ npm run test:browser:software
 
 타입 검사는 설치된 TypeScript와 이웃 `auth-api-nest` 또는 로컬의 Node 타입을 쓴다. 브라우저 검사는 Playwright Core와 버전이 맞는 전용 Chromium 헤드리스 셸이 필요하다. 패키지가 별도 위치에 있으면 `PLAYWRIGHT_CORE_PATH`에 해당 패키지의 `index.mjs` 절대 경로를 설정한다. `SHOT_DIR`을 지정하면 검증 화면을 저장한다. `npm run test:browser`는 대표 미션만 플레이하는 짧은 검사다.
 
-## 배포 준비
+## 운영 배포
 
-애플리케이션은 번들 단계 없이 소스에서 실행한다. 서버 설정은 [.env.example](.env.example)에 있다. 로그인할 때는 승인된 HTTPS 주소와 서버 전용 시크릿이 필요하다. 서비스 신청 JSON은 `PUBLIC_ORIGIN` 설정 후 `npm run --silent onboarding`으로 생성한다. 다른 기기에서 로그인할 때도 승인한 같은 주소를 사용한다.
+[NAS 배포 안내](docs/deployment.md)에 `https://code.lafamila.xyz`의 DNS, HTTPS 프록시, 로그인과 복구 절차가 있다. [OhAuth 신청 JSON](docs/deploy/loop-island-onboarding.json)을 등록하고, 운영 서버에서 [환경 예시](docs/deploy/production.env.example)를 `.env`로 복사해 발급받은 `LOOP_ISLAND_OIDC_CLIENT_SECRET`을 입력한다.
 
 ```sh
-docker build -t loop-island:local .
-docker run --name loop-island --env-file .env -e HOST=0.0.0.0 -e PORT=3056 -e DATA_DIR=/app/.data \
-  -p 127.0.0.1:3056:3056 -v loop-island-saves:/app/.data loop-island:local
+./scripts/deploy-loop-island-prod.sh --dry-run
+./scripts/deploy-loop-island-prod.sh
 ```
 
-상태 확인 주소는 `GET /healthz`다. SQLite 스키마는 계정 저장소를 처음 열 때 생성된다. 별도 시드, 외부 DB 마이그레이션과 루트 compose 등록은 필요 없다. 운영에서는 HTTPS 프록시가 원래 Host를 유지해야 하며 방과 세션을 담당하는 프로세스는 한 대만 둔다. 서버를 재시작하면 진행 기록은 남고 방과 로그인 세션은 끝난다.
+스크립트는 Git의 `main`에서 이미지를 빌드하고 `127.0.0.1:3056`으로 연결한다. SQLite 저장소는 `loop-island-saves` 볼륨을 사용한다. 서버를 재시작하면 계정별 진행 기록은 남고 방과 로그인 세션은 끝난다.
 
 [검증한 환경과 결과](docs/verification.md)
 

@@ -6,6 +6,8 @@
 
 ## 등록된 서비스로 실행하기
 
+운영 주소 `https://code.lafamila.xyz`에서는 [준비된 신청 JSON](deploy/loop-island-onboarding.json)과 [NAS 환경 설정](deployment.md)을 사용한다. 다음은 다른 주소에 맞춰 직접 신청서를 생성할 때의 절차다.
+
 1. `.env.example`을 참고해 서버 전용 `.env`를 준비한다. 실제 게임 주소를 `PUBLIC_ORIGIN`에 경로나 마지막 슬래시 없이 입력한다. `LOOP_ISLAND_OIDC_REDIRECT_URI`는 그 주소 뒤에 `/auth/callback`을 붙인 값이다.
 2. `npm run --silent onboarding`으로 신청서를 확인한다. 파일이 필요하면 `npm run --silent onboarding > loop-island-request.json`을 실행한다. 이 명령은 JSON을 출력하며 외부로 신청서를 전송하지 않는다.
 3. OhAuth 관리자가 `/login`에서 로그인하고 OTP를 확인한 뒤 `/service`에서 신청서를 가져와 제출한다. 기존 승인 내역을 바꾸려면 갱신 신청을 사용한다. 신청서 수정용 시크릿은 서비스 운영 시크릿과 구분해 보관한다.
